@@ -34,6 +34,9 @@ func (a *App) handleMessage(evt *events.Message, live bool) {
 		return
 	}
 	m, ok := a.toMsg(cli, evt, live)
+	if ok && live {
+		m.TS = a.db.OrderTS(m.Chat, m.TS)
+	}
 	if !ok || !store.Insert(a.db, m) {
 		return
 	}

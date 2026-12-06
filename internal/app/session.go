@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -132,6 +133,10 @@ func (a *App) onEvent(evt any) {
 			a.connect()
 		}()
 
+	case *events.AppState:
+		if len(v.Index) > 0 && v.Index[0] == appstate.IndexFavoriteSticker {
+			go a.syncFavoriteSticker(v.SyncActionValue.GetStickerAction())
+		}
 	case *events.Message:
 		a.handleMessage(v, true)
 	case *events.HistorySync:

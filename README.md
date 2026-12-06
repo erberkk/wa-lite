@@ -24,14 +24,16 @@ About 75 MB of wa-lite's footprint is the GPU driver; the app itself is ~30 MB.
 - Links as a companion device via QR code, like WhatsApp Web
 - Chat list with search, unread counts, profile pictures
 - Text messages, clickable links, copyable text
+- Drag across several messages to select them; **Ctrl+C** copies them as `[time] name: text` lines
 - @mentions in groups: type `@` to pick a member; mentions in received messages show names
 - Photos (inline + full-size viewer), videos (open in your player), files, voice notes
-- Send photos, videos and files; **Ctrl+V** pastes screenshots, images and copied files
+- Send photos, videos and files: drag them onto the window, pick them, or **Ctrl+V** to paste screenshots, images and copied files
 - Download any media to your Downloads folder
-- Stickers, including the first frame of animated ones (stored once per sticker)
+- Stickers, including the first frame of animated ones (stored once per sticker); received stickers join your tray only when you pick **Çıkartmalarıma ekle**, and stickers you star on the phone sync in
 - Delivery and read ticks, online / last seen, "typing…" under the conversation
 - Chats and messages load page by page as you scroll
-- Dark, minimal interface with a dark native title bar
+- Dark, minimal interface with a dark native title bar; the sidebar folds with **Ctrl+B**
+- Closing the window keeps wa-lite running in the notification area; **Çık** in its menu quits, and launching it again brings the window back
 
 Not supported: calls, status/stories, polls, reactions, sending stickers.
 View-once media is not delivered to linked devices by WhatsApp, so it shows as a placeholder.

@@ -185,6 +185,9 @@ func (u *UI) menuActions(m store.Msg) []menuAction {
 	if m.Kind == store.KindImage || m.Kind == store.KindSticker {
 		out = append(out, menuAction{label: "Resmi kopyala", run: func(gtx C) { go u.a.CopyImage(m) }})
 	}
+	if m.Kind == store.KindSticker {
+		out = append(out, menuAction{label: "Çıkartmalarıma ekle", run: func(gtx C) { go u.a.SaveSticker(m) }})
+	}
 	if m.Kind == store.KindImage || m.Kind == store.KindVideo || m.Kind == store.KindDoc {
 		out = append(out, menuAction{label: "Kaydet", run: func(gtx C) { go u.a.SaveMedia(m) }})
 	}
@@ -389,10 +392,7 @@ func (u *UI) ctxLayer(gtx C) D {
 
 func (u *UI) menuItem(gtx C, cl *widget.Clickable, text string, danger bool) D {
 	return cl.Layout(gtx, func(gtx C) D {
-		bg := color.NRGBA{}
-		if cl.Hovered() {
-			bg = colSel
-		}
+		bg := hoverBg(gtx, cl, color.NRGBA{}, colSel, colBorder)
 		col := colText
 		if danger {
 			col = colRed

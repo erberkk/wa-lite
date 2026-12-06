@@ -58,9 +58,7 @@ func (u *UI) quote(m store.Msg) func(gtx C, width int) D {
 			gtx.Execute(op.InvalidateCmd{}) // scroll on the very next frame
 		}
 		bg := rgba(0x000000, 0x66) // darker than the bubble, like WhatsApp's own quote
-		if cl.Hovered() {
-			bg = rgba(0x000000, 0x88)
-		}
+		bg = hoverBg(gtx, cl, bg, rgba(0x000000, 0x88), rgba(0x000000, 0xA0))
 		if width > 0 {
 			gtx.Constraints.Min.X, gtx.Constraints.Max.X = width, width
 		}

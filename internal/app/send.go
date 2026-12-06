@@ -86,7 +86,7 @@ func (a *App) sendText(chat, text string, mentions []string, reply *Reply) {
 	id := cli.GenerateMessageID()
 	own := ownJID(cli)
 	row := store.Msg{ID: id, Chat: chat, ChatRaw: chat, Sender: own, SenderRaw: own, FromMe: true,
-		TS: time.Now().Unix(), Text: text, Read: true, State: store.StateSending}
+		TS: a.db.OrderTS(chat, time.Now().Unix()), Text: text, Read: true, State: store.StateSending}
 	if reply != nil {
 		row.ReplyID, row.ReplyTo, row.ReplyText = reply.ID, reply.Sender, reply.Text
 	}
@@ -190,7 +190,7 @@ func (a *App) sendFile(chat, path, caption string) {
 	ext := strings.ToLower(filepath.Ext(path))
 	id := cli.GenerateMessageID()
 	own := ownJID(cli)
-	m := store.Msg{ID: id, Chat: chat, ChatRaw: chat, Sender: own, SenderRaw: own, FromMe: true, TS: time.Now().Unix(),
+	m := store.Msg{ID: id, Chat: chat, ChatRaw: chat, Sender: own, SenderRaw: own, FromMe: true, TS: a.db.OrderTS(chat, time.Now().Unix()),
 		Text: caption, Read: true, State: store.StateSending, Local: path, Size: int64(len(data))}
 
 	var img image.Image

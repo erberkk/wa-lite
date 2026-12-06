@@ -11,10 +11,14 @@ import (
 
 	core "wa-lite/internal/app"
 	"wa-lite/internal/diag"
+	"wa-lite/internal/platform/win32"
 	"wa-lite/internal/ui"
 )
 
 func main() {
+	if !win32.SingleInstance() {
+		return
+	}
 	// Small, steady heap: collect more often and give memory back promptly.
 	debug.SetGCPercent(50)
 	debug.SetMemoryLimit(96 << 20)

@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"path/filepath"
 	"strings"
 
@@ -122,8 +123,8 @@ func (u *UI) stickerCellView(gtx C, s core.Snapshot, path string, cell int) D {
 	})
 	return cl.Layout(gtx, func(gtx C) D {
 		gtx.Constraints = layout.Exact(box)
-		if cl.Hovered() {
-			fillRR(gtx, box, colSel, 8)
+		if bg := hoverBg(gtx, cl, color.NRGBA{}, colSel, colBorder); bg.A > 0 {
+			fillRR(gtx, box, bg, 8)
 		}
 		if e.ok {
 			defer clip.Rect{Max: box}.Push(gtx.Ops).Pop()

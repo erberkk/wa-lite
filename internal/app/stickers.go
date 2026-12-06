@@ -14,6 +14,7 @@ import (
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waSyncAction"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
 
@@ -100,7 +101,7 @@ func (a *App) SendSticker(chat, path string, reply *Reply) {
 	}
 	id := cli.GenerateMessageID()
 	own := ownJID(cli)
-	m := store.Msg{ID: id, Chat: chat, ChatRaw: chat, Sender: own, SenderRaw: own, FromMe: true, TS: now.Unix(),
+	m := store.Msg{ID: id, Chat: chat, ChatRaw: chat, Sender: own, SenderRaw: own, FromMe: true, TS: a.db.OrderTS(chat, now.Unix()),
 		Read: true, State: store.StateSending, Kind: store.KindSticker, Mime: "image/webp",
 		Local: path, Size: int64(len(data)), W: w, H: h}
 	store.Insert(a.db, m)
@@ -126,4 +127,43 @@ func (a *App) SendSticker(chat, path string, reply *Reply) {
 	a.db.SetRaw(chat, id, rawMedia(msg))
 	_, err = cli.SendMessage(context.Background(), to, msg, whatsmeow.SendRequestExtra{ID: id})
 	a.finishSend(chat, id, err)
+}
+
+// SaveSticker adds a received sticker to the tray, like "add to favourites".
+func (a *App) SaveSticker(m store.Msg) {
+	p, err := a.EnsureLocal(m)
+	if err != nil {
+		a.ShowToast("İndirilemedi: " + err.Error())
+		return
+	}
+	if a.AddStickers([]string{p}) > 0 {
+		a.changed()
+	}
+}
+
+// syncFavoriteSticker mirrors the phone's starred stickers into the tray (and
+// removes the ones un-starred there). Only favourites are saved automatically.
+func (a *App) syncFavoriteSticker(act *waSyncAction.StickerAction) {
+	cli := a.client()
+	if act == nil || cli == nil || act.GetDirectPath() == "" {
+		return
+	}
+	dst := filepath.Join(stickerDir(), "fav-"+hex.EncodeToString(act.GetFileEncSHA256())+".webp")
+	if !act.GetIsFavorite() {
+		os.Remove(dst)
+		a.changed()
+		return
+	}
+	if fileExists(dst) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	data, err := cli.DownloadMediaWithPath(ctx, act.GetDirectPath(), act.GetFileEncSHA256(), nil, act.GetMediaKey(), whatsmeow.MediaImage, "image", true)
+	if err != nil || len(data) == 0 {
+		return
+	}
+	if os.WriteFile(dst, data, 0o600) == nil {
+		a.changed()
+	}
 }

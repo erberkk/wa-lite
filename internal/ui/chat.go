@@ -54,6 +54,7 @@ func (u *UI) openChat(gtx C, jid string) {
 	u.ctx.open, u.ctx.swLive = false, false
 	u.jump, u.hlID, u.stickerOpen = "", "", false
 	u.quoteBt = clickables{}
+	u.selClear()
 	u.mention = newMention()
 	u.rich = map[string]*richtext.InteractiveText{}
 	u.mediaBt, u.saveBt = clickables{}, clickables{}
@@ -127,7 +128,13 @@ func buildRows(msgs []store.Msg) []row {
 }
 
 func (u *UI) messages(gtx C, s core.Snapshot) D {
-	rows := buildRows(s.Msgs)
+	// the snapshot's message slice is immutable: rebuild rows only when it changes
+	if len(s.Msgs) == 0 {
+		u.rowsFor, u.rows = nil, nil
+	} else if &s.Msgs[0] != u.rowsFor || len(s.Msgs) != u.rowsLen {
+		u.rowsFor, u.rowsLen, u.rows = &s.Msgs[0], len(s.Msgs), buildRows(s.Msgs)
+	}
+	rows := u.rows
 	if len(rows) == 0 {
 		gtx.Constraints.Min = gtx.Constraints.Max
 		return layout.Center.Layout(gtx, u.label(12, "Henüz mesaj yok", colFaint, font.Normal, 1).Layout)
@@ -151,13 +158,29 @@ func (u *UI) messages(gtx C, s core.Snapshot) D {
 	styleScroll(&ls)
 	group := isGroup(s.Selected)
 	d := layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D {
-		return ls.Layout(gtx, len(rows), func(gtx C, i int) D {
+		u.handleSelection(gtx, rows, gtx.Constraints.Max.Y)
+		lo, hi := u.selRange(rows)
+		dims := ls.Layout(gtx, len(rows), func(gtx C, i int) D {
 			r := rows[i]
 			if r.day != "" {
-				return u.daySep(gtx, r.day)
+				d := u.daySep(gtx, r.day)
+				u.msel.rowH[i] = d.Size.Y
+				return d
 			}
-			return u.highlighted(gtx, r.msg.ID, func(gtx C) D { return u.msgRow(gtx, s, r, group) })
+			body := func(gtx C) D {
+				return u.highlighted(gtx, r.msg.ID, func(gtx C) D { return u.msgRow(gtx, s, r, group) })
+			}
+			var d D
+			if i >= lo && i <= hi {
+				d = u.selected(gtx, body)
+			} else {
+				d = body(gtx)
+			}
+			u.msel.rowH[i] = d.Size.Y
+			return d
 		})
+		u.selOverlay(gtx)
+		return dims
 	})
 
 	p := u.msgList.Position

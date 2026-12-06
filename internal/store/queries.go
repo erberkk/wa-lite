@@ -38,6 +38,23 @@ func PutName(x Execer, jid, name string) {
 	x.Exec(`INSERT INTO names(jid,name) VALUES(?,?) ON CONFLICT(jid) DO UPDATE SET name=excluded.name`, jid, name)
 }
 
+// LatestTS is the timestamp of the newest message in chat (0 if none).
+func (d *DB) LatestTS(chat string) int64 {
+	var ts int64
+	d.QueryRow(`SELECT COALESCE(MAX(ts),0) FROM messages WHERE chat=?`, chat).Scan(&ts)
+	return ts
+}
+
+// OrderTS keeps live messages in arrival order. Phones' clocks differ by a few
+// seconds, so a reply can carry an earlier stamp than the message it answers;
+// a stamp slightly behind the newest message is lifted to it.
+func (d *DB) OrderTS(chat string, ts int64) int64 {
+	if latest := d.LatestTS(chat); ts < latest && latest-ts <= 120 {
+		return latest
+	}
+	return ts
+}
+
 func (d *DB) refreshPreview(chat string) {
 	var m Msg
 	err := d.QueryRow(`SELECT from_me,text,kind,file_name FROM messages WHERE chat=? ORDER BY ts DESC, rowid DESC LIMIT 1`, chat).

@@ -28,7 +28,7 @@ type imgCache struct {
 }
 
 func newImgCache(inv func()) *imgCache {
-	return &imgCache{m: map[string]*imgEntry{}, limit: 400, budget: 24 << 20, inv: inv}
+	return &imgCache{m: map[string]*imgEntry{}, limit: 400, budget: 16 << 20, inv: inv}
 }
 
 func (c *imgCache) nextFrame() {

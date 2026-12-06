@@ -156,7 +156,9 @@ func (a *App) download(m store.Msg, path string) (string, error) {
 	return path, nil
 }
 
-// stickerPath names a sticker file by the hash of its content.
+// stickerPath names a received sticker's cache file by the hash of its content.
+// Received stickers are only cached here; they join the sticker tray when the
+// user saves them (see SaveSticker) or has them as favourites on the phone.
 func stickerPath(raw []byte) string {
 	var msg waE2E.Message
 	if raw == nil || proto.Unmarshal(raw, &msg) != nil {
@@ -166,7 +168,7 @@ func stickerPath(raw []byte) string {
 	if len(sum) == 0 {
 		return ""
 	}
-	return filepath.Join(subDir(filepath.Join("media", "stickers")), hex.EncodeToString(sum)+".webp")
+	return filepath.Join(subDir(filepath.Join("media", "stickercache")), hex.EncodeToString(sum)+".webp")
 }
 
 // OpenMedia downloads if needed and opens the file with its default Windows app.

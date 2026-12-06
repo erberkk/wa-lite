@@ -159,8 +159,8 @@ func (u *UI) filterBar(gtx C) D {
 					switch {
 					case u.filter == i:
 						bg, col = colSel, colText
-					case cl.Hovered():
-						bg = colHover
+					default:
+						bg = hoverBg(gtx, cl, bg, colHover, colSel)
 					}
 					return withBg(gtx, bg, 6, func(gtx C) D {
 						return layout.Inset{Left: 9, Right: 9, Top: 4, Bottom: 4}.Layout(gtx,
@@ -181,9 +181,7 @@ func (u *UI) archiveRow(gtx C, n int) D {
 	return layout.Inset{Left: 6, Right: 6, Top: 1, Bottom: 1}.Layout(gtx, func(gtx C) D {
 		return cl.Layout(gtx, func(gtx C) D {
 			bg := color.NRGBA{}
-			if cl.Hovered() {
-				bg = colHover
-			}
+			bg = hoverBg(gtx, cl, bg, colHover, colSel)
 			return withBg(gtx, bg, 7, func(gtx C) D {
 				return layout.Inset{Left: 8, Right: 12, Top: 9, Bottom: 9}.Layout(gtx, func(gtx C) D {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -232,8 +230,8 @@ func (u *UI) sidebarRail(gtx C, s core.Snapshot) D {
 						switch {
 						case sel:
 							bg = colSel
-						case cl.Hovered():
-							bg = colHover
+						default:
+							bg = hoverBg(gtx, cl, bg, colHover, colSel)
 						}
 						return withBg(gtx, bg, 9, func(gtx C) D {
 							gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -359,8 +357,8 @@ func (u *UI) chatRow(gtx C, s core.Snapshot, c store.Chat, selected bool) D {
 				bg = colSel
 			case selected:
 				bg = colSel
-			case cl.Hovered():
-				bg = colHover
+			default:
+				bg = hoverBg(gtx, cl, bg, colHover, colSel)
 			}
 			return withBg(gtx, bg, 6, func(gtx C) D {
 				return layout.Inset{Left: 8, Right: 10, Top: 8, Bottom: 8}.Layout(gtx, func(gtx C) D {

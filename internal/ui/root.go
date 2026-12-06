@@ -7,9 +7,9 @@ import (
 
 	"gioui.org/font"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 	"gioui.org/x/richtext"
@@ -41,6 +41,10 @@ type UI struct {
 	mediaBt     clickables
 	saveBt      clickables
 	rich        map[string]*richtext.InteractiveText
+	msel        msgSel
+	rows        []row      // message rows built from rowsFor
+	rowsFor     *store.Msg // first element of the snapshot slice rows came from
+	rowsLen     int
 
 	// composer
 	composer widget.Editor
@@ -116,6 +120,7 @@ func New(a *core.App, invalidate func()) *UI {
 // Layout draws one frame.
 func (u *UI) Layout(gtx C) D {
 	u.imgs.nextFrame()
+	pruneFades(gtx.Now)
 	paint.Fill(gtx.Ops, colBg)
 	s := u.a.Snapshot()
 
@@ -136,21 +141,7 @@ func (u *UI) Layout(gtx C) D {
 
 	u.shortcuts(gtx)
 	return layout.Stack{}.Layout(gtx,
-		layout.Expanded(func(gtx C) D {
-			return layout.Flex{}.Layout(gtx,
-				layout.Rigid(func(gtx C) D {
-					w := 300
-					if u.collapsed {
-						w = 68
-					}
-					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(unit.Dp(w)), gtx.Constraints.Max.Y))
-					return u.sidebar(gtx, s)
-				}),
-				layout.Flexed(1, func(gtx C) D {
-					return layout.Inset{Right: 8, Bottom: 8}.Layout(gtx, func(gtx C) D { return u.card(gtx, s) })
-				}),
-			)
-		}),
+		layout.Expanded(func(gtx C) D { return u.panes(gtx, s) }),
 		layout.Expanded(u.ctxLayer),
 		layout.Expanded(func(gtx C) D {
 			if u.lb == nil {
@@ -168,13 +159,12 @@ func (u *UI) card(gtx C, s core.Snapshot) D {
 	sz := gtx.Constraints.Max
 	rect := image.Rectangle{Max: sz}
 	r := gtx.Dp(10)
+	ringRR(gtx, sz, colCard, colBorder, r)
 	func() {
 		defer clip.UniformRRect(rect, r).Push(gtx.Ops).Pop()
-		paint.Fill(gtx.Ops, colCard)
 		gtx.Constraints = layout.Exact(sz)
 		u.chat(gtx, s)
 	}()
-	paint.FillShape(gtx.Ops, colBorder, clip.Stroke{Path: clip.UniformRRect(rect, r).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
 	return D{Size: sz}
 }
 
@@ -200,4 +190,38 @@ func (u *UI) toast(gtx C, msg string) D {
 			})
 		})
 	})
+}
+
+// panes lays out the sidebar and the chat card. Folding the sidebar slides
+// instead of jumping: its width eases between the rail and the full list, and
+// the card moves with it. The card is laid out once at the wider of the two
+// widths for the whole slide (its right edge runs off-window), so messages
+// are re-wrapped once, not on every frame of the animation.
+func (u *UI) panes(gtx C, s core.Snapshot) D {
+	full, rail := gtx.Dp(300), gtx.Dp(68)
+	t := fadeFor(gtx, &u.collapsed, u.collapsed, 180*time.Millisecond)
+	sbW := full + int(float32(rail-full)*t+0.5)
+	h := gtx.Constraints.Max.Y
+
+	func() {
+		defer clip.Rect{Max: image.Pt(sbW, h)}.Push(gtx.Ops).Pop()
+		g := gtx
+		w := full // expanded content is laid out full width and revealed
+		if u.collapsed {
+			w = sbW
+		}
+		g.Constraints = layout.Exact(image.Pt(w, h))
+		u.sidebar(g, s)
+	}()
+
+	cardW := gtx.Constraints.Max.X - rail // during the slide: the wider layout
+	if t == 0 || t == 1 {
+		cardW = gtx.Constraints.Max.X - sbW
+	}
+	off := op.Offset(image.Pt(sbW, 0)).Push(gtx.Ops)
+	g := gtx
+	g.Constraints = layout.Exact(image.Pt(cardW, h))
+	layout.Inset{Right: 8, Bottom: 8}.Layout(g, func(gtx C) D { return u.card(gtx, s) })
+	off.Pop()
+	return D{Size: gtx.Constraints.Max}
 }

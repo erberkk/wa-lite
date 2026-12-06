@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"os"
+	"time"
+
 	"gioui.org/app"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -17,6 +20,7 @@ func Run(w *app.Window, a *core.App) {
 	u := New(a, w.Invalidate)
 	var ops op.Ops
 	centered := false
+	var trim *time.Timer
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
@@ -26,6 +30,13 @@ func Run(w *app.Window, a *core.App) {
 				win32.StyleTitleBar(e.HWND, win32.ColorRef(HexSurface), win32.ColorRef(HexMuted), win32.ColorRef(HexSurface))
 				win32.SetWindowIcon(e.HWND, assets.Icon)
 				a.SetWindow(e.HWND)
+				go func() {
+					win32.EnableFileDrop(e.HWND, a.AddAttachments)
+					win32.EnableTray(e.HWND, assets.Icon, "wa-lite", func() { a.SetFocused(false) }, func() {
+						a.Shutdown()
+						os.Exit(0)
+					})
+				}()
 				if !centered {
 					centered = true
 					win32.CenterWindow(e.HWND)
@@ -33,6 +44,15 @@ func Run(w *app.Window, a *core.App) {
 			}
 		case app.ConfigEvent:
 			a.SetFocused(e.Config.Focused)
+			if e.Config.Focused {
+				if trim != nil {
+					trim.Stop()
+					trim = nil
+				}
+			} else if trim == nil {
+				// in the background: shed memory once things have settled
+				trim = time.AfterFunc(10*time.Second, win32.TrimMemory)
+			}
 		case app.FrameEvent:
 			diag.Frames.Add(1)
 			gtx := app.NewContext(&ops, e)

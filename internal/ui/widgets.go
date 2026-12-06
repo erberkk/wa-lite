@@ -38,11 +38,25 @@ func withBg(gtx C, col color.NRGBA, radius unit.Dp, w layout.Widget) D {
 	}, w)
 }
 
-// surface is a rounded box with a hairline border.
+// surface is a rounded box with a hairline border. The border is the line
+// colour filled under a 1px-inset fill of bg: two cheap fills instead of a
+// stroke, which Gio expands into triangles on the CPU every frame.
 func surface(gtx C, bg, line color.NRGBA, radius unit.Dp, w layout.Widget) D {
-	return widget.Border{Color: line, CornerRadius: radius, Width: 1}.Layout(gtx, func(gtx C) D {
-		return withBg(gtx, bg, radius, w)
-	})
+	return layout.Background{}.Layout(gtx, func(gtx C) D {
+		ringRR(gtx, gtx.Constraints.Min, bg, line, gtx.Dp(radius))
+		return D{Size: gtx.Constraints.Min}
+	}, w)
+}
+
+// ringRR fills a rounded rectangle with a 1px border.
+func ringRR(gtx C, sz image.Point, bg, line color.NRGBA, r int) {
+	b := gtx.Dp(1)
+	paint.FillShape(gtx.Ops, line, clip.UniformRRect(image.Rectangle{Max: sz}, r).Op(gtx.Ops))
+	inner := image.Rectangle{Min: image.Pt(b, b), Max: sz.Sub(image.Pt(b, b))}
+	if inner.Empty() {
+		return
+	}
+	paint.FillShape(gtx.Ops, bg, clip.UniformRRect(inner, max(r-b, 0)).Op(gtx.Ops))
 }
 
 func hline(gtx C) D {
@@ -83,12 +97,12 @@ func (u *UI) editor(gtx C, ed *widget.Editor, hint string) D {
 }
 
 // iconButton is a small square hit area with an icon; hover shows a soft background.
-func (u *UI) iconButton(gtx C, cl *widget.Clickable, ic iconFn, size unit.Dp, col, hoverBg color.NRGBA) D {
+func (u *UI) iconButton(gtx C, cl *widget.Clickable, ic iconFn, size unit.Dp, col, hoverBg0 color.NRGBA) D {
 	return cl.Layout(gtx, func(gtx C) D {
 		s := gtx.Dp(size)
 		sz := image.Pt(s, s)
-		if cl.Hovered() {
-			fillRR(gtx, sz, hoverBg, 6)
+		if bg := hoverBg(gtx, cl, color.NRGBA{}, hoverBg0, colSel); bg.A > 0 {
+			fillRR(gtx, sz, bg, 6)
 		}
 		gtx.Constraints = layout.Exact(sz)
 		return layout.Center.Layout(gtx, func(gtx C) D { return strokeIcon(gtx, size*0.62, col, ic) })

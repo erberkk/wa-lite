@@ -3,9 +3,11 @@ package ui
 import (
 	"image"
 	"image/color"
+	"reflect"
 
 	"gioui.org/f32"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
@@ -18,23 +20,50 @@ type iconFn func(p *clip.Path, s float32)
 
 func pt(x, y float32) f32.Point { return f32.Pt(x, y) }
 
-func strokeIcon(gtx layout.Context, size unit.Dp, col color.NRGBA, draw iconFn) layout.Dimensions {
+// iconKey names one rendering of an icon. Icons are recorded once into their
+// own op list and replayed: a stroked path is turned into triangles on the CPU,
+// and doing that for every tick and button on every frame was the app's
+// biggest cost. A stable op list also lets the GPU reuse its cached path.
+type iconKey struct {
+	fn     uintptr
+	px, lw int
+	col    color.NRGBA
+	stroke bool
+}
+
+var iconOps = map[iconKey]op.CallOp{}
+
+func cachedIcon(gtx layout.Context, size unit.Dp, col color.NRGBA, draw iconFn, stroke bool) layout.Dimensions {
 	s := gtx.Dp(size)
-	var p clip.Path
-	p.Begin(gtx.Ops)
-	draw(&p, float32(s))
-	w := float32(gtx.Dp(1.5))
-	paint.FillShape(gtx.Ops, col, clip.Stroke{Path: p.End(), Width: w}.Op())
+	k := iconKey{fn: reflect.ValueOf(draw).Pointer(), px: s, lw: gtx.Dp(1.5), col: col, stroke: stroke}
+	call, ok := iconOps[k]
+	if !ok {
+		if len(iconOps) > 512 { // colours that were only passing through an animation
+			clear(iconOps)
+		}
+		o := new(op.Ops)
+		m := op.Record(o)
+		var p clip.Path
+		p.Begin(o)
+		draw(&p, float32(s))
+		if stroke {
+			paint.FillShape(o, col, clip.Stroke{Path: p.End(), Width: float32(k.lw)}.Op())
+		} else {
+			paint.FillShape(o, col, clip.Outline{Path: p.End()}.Op())
+		}
+		call = m.Stop()
+		iconOps[k] = call
+	}
+	call.Add(gtx.Ops)
 	return layout.Dimensions{Size: image.Pt(s, s)}
 }
 
+func strokeIcon(gtx layout.Context, size unit.Dp, col color.NRGBA, draw iconFn) layout.Dimensions {
+	return cachedIcon(gtx, size, col, draw, true)
+}
+
 func fillIcon(gtx layout.Context, size unit.Dp, col color.NRGBA, draw iconFn) layout.Dimensions {
-	s := gtx.Dp(size)
-	var p clip.Path
-	p.Begin(gtx.Ops)
-	draw(&p, float32(s))
-	paint.FillShape(gtx.Ops, col, clip.Outline{Path: p.End()}.Op())
-	return layout.Dimensions{Size: image.Pt(s, s)}
+	return cachedIcon(gtx, size, col, draw, false)
 }
 
 var (
