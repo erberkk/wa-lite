@@ -181,7 +181,8 @@ func clipBytes(format uintptr) []byte {
 	}
 	defer procGlobalUnlock.Call(h)
 	n, _, _ := procGlobalSize.Call(h)
-	return append([]byte(nil), unsafe.Slice((*byte)(unsafe.Pointer(p)), n)...)
+	// p is a locked HGLOBAL; unsafe.Add turns it into a pointer without a uintptr->Pointer conversion.
+	return append([]byte(nil), unsafe.Slice((*byte)(unsafe.Add(nil, p)), n)...)
 }
 
 func ReadClipboard(hwnd uintptr) Clip {
