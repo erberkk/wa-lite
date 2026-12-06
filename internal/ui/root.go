@@ -12,6 +12,7 @@ import (
 	"gioui.org/x/richtext"
 
 	core "wa-lite/internal/app"
+	"wa-lite/internal/platform/win32"
 	"wa-lite/internal/store"
 )
 
@@ -26,6 +27,7 @@ type UI struct {
 	search       widget.Editor
 	rowClicks    clickables
 	loadingChats atomic.Bool
+	badge        int // unread count shown on the taskbar button
 
 	// open chat
 	shownChat   string
@@ -87,6 +89,10 @@ func (u *UI) Layout(gtx C) D {
 
 	if !s.Ready || !s.LoggedIn {
 		return u.login(gtx, s)
+	}
+	if s.Unread != u.badge {
+		u.badge = s.Unread
+		win32.SetBadge(u.a.Window(), s.Unread)
 	}
 	if s.Selected != "" && u.a.Focused() {
 		for _, c := range s.Chats {

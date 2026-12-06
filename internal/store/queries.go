@@ -158,6 +158,12 @@ func (d *DB) UnreadIncoming(chat string) []Msg {
 	return out
 }
 
+// TotalUnread counts unread incoming messages over every chat.
+func (d *DB) TotalUnread() (n int) {
+	d.QueryRow(`SELECT COALESCE(SUM(unread),0) FROM chats`).Scan(&n)
+	return
+}
+
 func (d *DB) MarkReadLocal(chat string) {
 	d.Exec(`UPDATE messages SET read=1 WHERE chat=? AND read=0`, chat)
 	d.Exec(`UPDATE chats SET unread=0 WHERE jid=?`, chat)

@@ -153,7 +153,8 @@ func (a *App) reloadChats() {
 	for i := range chats {
 		chats[i].Name = a.resolveName(chats[i].JID)
 	}
-	a.set(func() { a.chats, a.chatsMore = chats, more })
+	unread := a.db.TotalUnread()
+	a.set(func() { a.chats, a.chatsMore, a.unread = chats, more, unread })
 }
 
 // LoadMoreChats extends the sidebar by one page; call when the list nears its end.

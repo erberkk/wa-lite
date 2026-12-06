@@ -48,6 +48,7 @@ type App struct {
 	chats     []store.Chat
 	chatLimit int
 	chatsMore bool
+	unread    int
 	selected  string
 	msgs      []store.Msg
 	msgLimit  int
@@ -95,6 +96,7 @@ type Snapshot struct {
 	Toast           string
 	Chats           []store.Chat
 	ChatsMore       bool
+	Unread          int // unread messages over all chats
 	Selected        string
 	Msgs            []store.Msg
 	MsgsMore        bool
@@ -140,7 +142,7 @@ func (a *App) Snapshot() Snapshot {
 	return Snapshot{
 		Ready: a.ready, LoggedIn: a.loggedIn,
 		Status: a.status, QR: a.qr, Err: a.err, Toast: a.toast,
-		Chats: a.chats, ChatsMore: a.chatsMore,
+		Chats: a.chats, ChatsMore: a.chatsMore, Unread: a.unread,
 		Selected: a.selected, Msgs: a.msgs, MsgsMore: a.msgsMore,
 		Attach: append([]string(nil), a.attach...), Busy: busy,
 		Presence: pr, Members: a.members[a.selected],
