@@ -1,0 +1,58 @@
+name: release
+
+# Every push to main is vetted, tested, built and published as a release
+# with the Windows executable attached.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./...
+
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          echo "tag=v0.1.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Embed icon and version info
+        shell: bash
+        run: |
+          go install github.com/tc-hib/go-winres@v0.3.3
+          go-winres make --in build/winres/winres.json --out cmd/wa-lite/rsrc \
+            --product-version "${{ steps.version.outputs.tag }}" --file-version "${{ steps.version.outputs.tag }}"
+
+      - name: Build
+        run: go build -trimpath -ldflags "-H windowsgui -s -w" -o wa-lite.exe ./cmd/wa-lite
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: wa-lite ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          body: |
+            Automatic build of ${{ steps.version.outputs.short }}.
+
+            Download `wa-lite.exe`, run it, and scan the QR code from WhatsApp → Settings → Linked devices.
+          files: wa-lite.exe
+          make_latest: true

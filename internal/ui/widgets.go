@@ -1,0 +1,163 @@
+package ui
+
+import (
+	"image"
+	"image/color"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"gioui.org/font"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+)
+
+type (
+	C = layout.Context
+	D = layout.Dimensions
+)
+
+func fillRR(gtx C, sz image.Point, col color.NRGBA, radius unit.Dp) {
+	defer clip.UniformRRect(image.Rectangle{Max: sz}, gtx.Dp(radius)).Push(gtx.Ops).Pop()
+	paint.Fill(gtx.Ops, col)
+}
+
+func fillRect(gtx C, sz image.Point, col color.NRGBA) {
+	paint.FillShape(gtx.Ops, col, clip.Rect{Max: sz}.Op())
+}
+
+func withBg(gtx C, col color.NRGBA, radius unit.Dp, w layout.Widget) D {
+	return layout.Background{}.Layout(gtx, func(gtx C) D {
+		fillRR(gtx, gtx.Constraints.Min, col, radius)
+		return D{Size: gtx.Constraints.Min}
+	}, w)
+}
+
+// surface is a rounded box with a hairline border.
+func surface(gtx C, bg, line color.NRGBA, radius unit.Dp, w layout.Widget) D {
+	return widget.Border{Color: line, CornerRadius: radius, Width: 1}.Layout(gtx, func(gtx C) D {
+		return withBg(gtx, bg, radius, w)
+	})
+}
+
+func hline(gtx C) D {
+	sz := image.Pt(gtx.Constraints.Max.X, gtx.Dp(1))
+	fillRect(gtx, sz, colBorder)
+	return D{Size: sz}
+}
+
+func vline(gtx C) D {
+	sz := image.Pt(gtx.Dp(1), gtx.Constraints.Max.Y)
+	fillRect(gtx, sz, colBorder)
+	return D{Size: sz}
+}
+
+func dot(gtx C, col color.NRGBA, d unit.Dp) D {
+	s := gtx.Dp(d)
+	sz := image.Pt(s, s)
+	defer clip.Ellipse{Max: sz}.Push(gtx.Ops).Pop()
+	paint.Fill(gtx.Ops, col)
+	return D{Size: sz}
+}
+
+func (u *UI) label(size unit.Sp, txt string, col color.NRGBA, weight font.Weight, maxLines int) material.LabelStyle {
+	l := material.Label(u.th, size, txt)
+	l.Color = col
+	l.Font.Weight = weight
+	l.MaxLines = maxLines
+	return l
+}
+
+func (u *UI) editor(gtx C, ed *widget.Editor, hint string) D {
+	e := material.Editor(u.th, ed, hint)
+	e.Color = colText
+	e.HintColor = colFaint
+	e.SelectionColor = rgba(0x7B82E6, 0x55)
+	e.TextSize = 13
+	return e.Layout(gtx)
+}
+
+// iconButton is a small square hit area with an icon; hover shows a soft background.
+func (u *UI) iconButton(gtx C, cl *widget.Clickable, ic iconFn, size unit.Dp, col, hoverBg color.NRGBA) D {
+	return cl.Layout(gtx, func(gtx C) D {
+		s := gtx.Dp(size)
+		sz := image.Pt(s, s)
+		if cl.Hovered() {
+			fillRR(gtx, sz, hoverBg, 6)
+		}
+		gtx.Constraints = layout.Exact(sz)
+		return layout.Center.Layout(gtx, func(gtx C) D { return strokeIcon(gtx, size*0.62, col, ic) })
+	})
+}
+
+func styleScroll(ls *material.ListStyle) {
+	ls.Indicator.Color = rgb(0x26262C)
+	ls.Indicator.HoverColor = rgb(0x3A3A42)
+	ls.Indicator.MinorWidth = 4
+	ls.Indicator.CornerRadius = 2
+	ls.Track.Color = color.NRGBA{}
+}
+
+// column stacks children vertically at their natural widths.
+func column(gtx C, gap int, children ...layout.Widget) D {
+	gtx.Constraints.Min = image.Point{}
+	type rec struct {
+		call op.CallOp
+		dims D
+	}
+	recs := make([]rec, 0, len(children))
+	w := 0
+	for _, ch := range children {
+		m := op.Record(gtx.Ops)
+		d := ch(gtx)
+		recs = append(recs, rec{m.Stop(), d})
+		w = max(w, d.Size.X)
+	}
+	y := 0
+	for i, r := range recs {
+		t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+		r.call.Add(gtx.Ops)
+		t.Pop()
+		y += r.dims.Size.Y
+		if i < len(recs)-1 {
+			y += gap
+		}
+	}
+	return D{Size: image.Pt(w, y)}
+}
+
+// clickables hands out persistent click state by key.
+type clickables map[string]*widget.Clickable
+
+func (m clickables) get(k string) *widget.Clickable {
+	c := m[k]
+	if c == nil {
+		c = new(widget.Clickable)
+		m[k] = c
+	}
+	return c
+}
+
+func initials(name string) string {
+	var out []rune
+	for _, w := range strings.Fields(name) {
+		r, _ := utf8.DecodeRuneInString(w)
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			out = append(out, unicode.ToUpper(r))
+		}
+		if len(out) == 2 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return "#"
+	}
+	return string(out)
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

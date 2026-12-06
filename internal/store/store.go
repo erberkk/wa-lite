@@ -1,0 +1,97 @@
+// Package store keeps wa-lite's own view of chats and messages in SQLite.
+//
+// It is separate from whatsmeow's session store (keys, contacts): this one is
+// the cache the UI reads from, shaped for fast paging.
+package store
+
+import (
+	"database/sql"
+	"path/filepath"
+
+	_ "modernc.org/sqlite" // pure-Go SQLite driver
+)
+
+// DB is the message cache.
+type DB struct{ *sql.DB }
+
+// Execer is satisfied by *DB and *sql.Tx, so writes can run inside a transaction.
+type Execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+const schemaVersion = 3
+
+const schema = `
+CREATE TABLE IF NOT EXISTS chats(
+	jid TEXT PRIMARY KEY,
+	last_ts INTEGER NOT NULL DEFAULT 0,
+	last_text TEXT NOT NULL DEFAULT '',
+	unread INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS chats_last_ts ON chats(last_ts DESC);
+CREATE TABLE IF NOT EXISTS messages(
+	chat TEXT NOT NULL,
+	id TEXT NOT NULL,
+	chat_raw TEXT NOT NULL DEFAULT '',
+	sender TEXT NOT NULL DEFAULT '',
+	sender_raw TEXT NOT NULL DEFAULT '',
+	from_me INTEGER NOT NULL DEFAULT 0,
+	ts INTEGER NOT NULL,
+	text TEXT NOT NULL DEFAULT '',
+	read INTEGER NOT NULL DEFAULT 0,
+	state INTEGER NOT NULL DEFAULT 0,
+	kind TEXT NOT NULL DEFAULT '',
+	raw BLOB,
+	thumb BLOB,
+	w INTEGER NOT NULL DEFAULT 0,
+	h INTEGER NOT NULL DEFAULT 0,
+	file_name TEXT NOT NULL DEFAULT '',
+	size INTEGER NOT NULL DEFAULT 0,
+	mime TEXT NOT NULL DEFAULT '',
+	local TEXT NOT NULL DEFAULT '',
+	ack INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY(chat, id)
+);
+CREATE INDEX IF NOT EXISTS messages_chat_ts ON messages(chat, ts);
+CREATE TABLE IF NOT EXISTS names(
+	jid TEXT PRIMARY KEY,
+	name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS avatars(
+	jid TEXT PRIMARY KEY,
+	pic_id TEXT NOT NULL DEFAULT '',
+	fetched INTEGER NOT NULL DEFAULT 0
+);
+`
+
+// Open opens (and migrates) the cache at path. reset reports that a layout too
+// old to migrate was wiped; the WhatsApp session must then be re-linked so the
+// phone sends the history again.
+func Open(path string) (d *DB, reset bool, err error) {
+	dsn := "file:" + filepath.ToSlash(path) +
+		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, false, err
+	}
+	db.SetMaxOpenConns(1)
+
+	var ver int
+	db.QueryRow(`PRAGMA user_version`).Scan(&ver)
+	if ver == 2 { // v3 only adds delivery/read state
+		db.Exec(`ALTER TABLE messages ADD COLUMN ack INTEGER NOT NULL DEFAULT 0`)
+		ver = schemaVersion
+	}
+	if ver != schemaVersion {
+		var n int
+		db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='messages'`).Scan(&n)
+		reset = n > 0
+		db.Exec(`DROP TABLE IF EXISTS messages; DROP TABLE IF EXISTS chats; DROP TABLE IF EXISTS avatars;`)
+	}
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, false, err
+	}
+	db.Exec(`PRAGMA user_version = 3`)
+	return &DB{db}, reset, nil
+}

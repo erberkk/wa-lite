@@ -1,4 +1,4 @@
-package main
+package imaging
 
 import (
 	"bytes"
@@ -10,9 +10,9 @@ import (
 	"golang.org/x/image/webp"
 )
 
-// decodeWebP decodes static WebP, and for animated WebP (which x/image/webp
+// DecodeWebP decodes static WebP, and for animated WebP (which x/image/webp
 // rejects) the first frame, placed on its canvas.
-func decodeWebP(b []byte) (image.Image, error) {
+func DecodeWebP(b []byte) (image.Image, error) {
 	if img, err := webp.Decode(bytes.NewReader(b)); err == nil {
 		return img, nil
 	}

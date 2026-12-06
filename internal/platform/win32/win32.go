@@ -1,4 +1,6 @@
-package main
+// Package win32 wraps the few Windows APIs wa-lite needs: title bar colours,
+// window icon, file dialog, clipboard, shell open and known folders.
+package win32
 
 import (
 	"os"
@@ -8,6 +10,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"wa-lite/internal/imaging"
 )
 
 var (
@@ -19,9 +23,9 @@ var (
 	procCoInitializeEx   = ole32.NewProc("CoInitializeEx")
 )
 
-// styleTitleBar paints the native caption in the app's own colours (Windows 11),
+// StyleTitleBar paints the native caption in the app's own colours (Windows 11),
 // so it reads as part of the window instead of a white strip.
-func styleTitleBar(hwnd uintptr, caption, text, border uint32) {
+func StyleTitleBar(hwnd uintptr, caption, text, border uint32) {
 	if hwnd == 0 || dwmapi.Load() != nil {
 		return
 	}
@@ -34,8 +38,8 @@ func styleTitleBar(hwnd uintptr, caption, text, border uint32) {
 	set(34, border)  // DWMWA_BORDER_COLOR
 }
 
-// colorref converts 0xRRGGBB to a Win32 COLORREF (0x00BBGGRR).
-func colorref(rgb uint32) uint32 {
+// ColorRef converts 0xRRGGBB to a Win32 COLORREF (0x00BBGGRR).
+func ColorRef(rgb uint32) uint32 {
 	return (rgb&0xFF)<<16 | rgb&0xFF00 | (rgb>>16)&0xFF
 }
 
@@ -65,8 +69,8 @@ type openFileName struct {
 	flagsEx           uint32
 }
 
-// pickFiles shows the standard Windows "Open" dialog (multi-select). Blocks until closed.
-func pickFiles(owner uintptr) []string {
+// PickFiles shows the standard Windows "Open" dialog (multi-select). Blocks until closed.
+func PickFiles(owner uintptr) []string {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	procCoInitializeEx.Call(0, 0x2) // COINIT_APARTMENTTHREADED, needed by shell extensions in the dialog
@@ -122,13 +126,13 @@ func utf16z(s string) []uint16 {
 	return out
 }
 
-func shellOpen(path string) {
+func ShellOpen(path string) {
 	verb, _ := windows.UTF16PtrFromString("open")
 	file, _ := windows.UTF16PtrFromString(path)
 	windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWNORMAL)
 }
 
-func downloadsDir() string {
+func DownloadsDir() string {
 	if p, err := windows.KnownFolderPath(windows.FOLDERID_Downloads, 0); err == nil {
 		return p
 	}
@@ -180,7 +184,7 @@ func clipBytes(format uintptr) []byte {
 	return append([]byte(nil), unsafe.Slice((*byte)(unsafe.Pointer(p)), n)...)
 }
 
-func readClipboard(hwnd uintptr) Clip {
+func ReadClipboard(hwnd uintptr) Clip {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	var c Clip
@@ -218,8 +222,8 @@ func readClipboard(hwnd uintptr) Clip {
 		}
 	}
 	if avail(cfDIB) {
-		if img := dibToImage(clipBytes(cfDIB)); img != nil {
-			c.PNG = encodePNG(img)
+		if img := imaging.DIBToImage(clipBytes(cfDIB)); img != nil {
+			c.PNG = imaging.EncodePNG(img)
 			return c
 		}
 	}

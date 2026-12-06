@@ -1,0 +1,427 @@
+package ui
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/color"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"gioui.org/font"
+	"gioui.org/layout"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
+	"gioui.org/widget"
+	"gioui.org/x/richtext"
+
+	core "wa-lite/internal/app"
+	"wa-lite/internal/imaging"
+	"wa-lite/internal/platform/win32"
+	"wa-lite/internal/store"
+)
+
+// msgRow places a bubble left or right, with time/ticks beside it and, in
+// groups, the sender's avatar on the first message of a run.
+func (u *UI) msgRow(gtx C, s core.Snapshot, r row, group bool) D {
+	m := r.msg
+	top := unit.Dp(2)
+	if r.header {
+		top = 10
+	}
+	return layout.Inset{Left: 20, Right: 20, Top: top}.Layout(gtx, func(gtx C) D {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		withAvatar := group && !m.FromMe
+		maxW := msgMaxWidth(gtx, gtx.Constraints.Max.X, withAvatar)
+		bubbleAndMeta := func(gtx C) D {
+			bubble := func(gtx C) D {
+				gtx.Constraints.Min.X = 0
+				gtx.Constraints.Max.X = maxW
+				return u.bubble(gtx, s, m, withAvatar && r.header)
+			}
+			meta := func(gtx C) D { return u.msgMeta(gtx, m) }
+			if m.FromMe {
+				return layout.Flex{Alignment: layout.End}.Layout(gtx,
+					layout.Rigid(meta), layout.Rigid(layout.Spacer{Width: 8}.Layout), layout.Rigid(bubble))
+			}
+			return layout.Flex{Alignment: layout.End}.Layout(gtx,
+				layout.Rigid(bubble), layout.Rigid(layout.Spacer{Width: 8}.Layout), layout.Rigid(meta))
+		}
+		switch {
+		case m.FromMe:
+			return layout.E.Layout(gtx, bubbleAndMeta)
+		case !withAvatar:
+			return layout.W.Layout(gtx, bubbleAndMeta)
+		}
+		return layout.W.Layout(gtx, func(gtx C) D {
+			return layout.Flex{Alignment: layout.Start}.Layout(gtx,
+				layout.Rigid(func(gtx C) D {
+					if !r.header {
+						return D{Size: image.Pt(gtx.Dp(28), 0)}
+					}
+					return u.avatar(gtx, s, m.Sender, m.SenderName, 28)
+				}),
+				layout.Rigid(layout.Spacer{Width: 8}.Layout),
+				layout.Rigid(bubbleAndMeta),
+			)
+		})
+	})
+}
+
+// msgMeta is the time, plus delivery ticks on own messages.
+func (u *UI) msgMeta(gtx C, m store.Msg) D {
+	switch m.State {
+	case store.StateSending:
+		return u.label(10.5, "gönderiliyor", colFaint, font.Normal, 1).Layout(gtx)
+	case store.StateFailed:
+		return u.label(10.5, "gönderilemedi", colRed, font.Medium, 1).Layout(gtx)
+	}
+	tm := u.label(10.5, time.Unix(m.TS, 0).Format("15:04"), colFaint, font.Normal, 1)
+	if !m.FromMe {
+		return layout.Inset{Bottom: 2}.Layout(gtx, tm.Layout)
+	}
+	ic, col := icCheck, colFaint
+	switch {
+	case m.Ack >= store.AckRead:
+		ic, col = icCheck2, colRead
+	case m.Ack == store.AckDelivered:
+		ic = icCheck2
+	}
+	return layout.Inset{Bottom: 2}.Layout(gtx, func(gtx C) D {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(tm.Layout),
+			layout.Rigid(layout.Spacer{Width: 3}.Layout),
+			layout.Rigid(func(gtx C) D { return strokeIcon(gtx, 15, col, ic) }),
+		)
+	})
+}
+
+func (u *UI) bubble(gtx C, s core.Snapshot, m store.Msg, showName bool) D {
+	bg, line := colTheirs, colBorder
+	if m.FromMe {
+		bg, line = colMine, colMineLine
+	}
+	name := func(gtx C) D {
+		return u.label(12, m.SenderName, hueFor(m.Sender), font.SemiBold, 1).Layout(gtx)
+	}
+	withName := func(gap unit.Dp, w layout.Widget) layout.Widget {
+		if !showName {
+			return w
+		}
+		return func(gtx C) D { return column(gtx, gtx.Dp(gap), name, w) }
+	}
+
+	switch m.Kind {
+	case store.KindSticker:
+		return withName(4, func(gtx C) D {
+			return u.mediaBox(gtx, s, m, image.Pt(gtx.Dp(132), gtx.Dp(132)), false)
+		})(gtx)
+
+	case store.KindImage, store.KindVideo:
+		return surface(gtx, bg, line, 10, func(gtx C) D {
+			return layout.UniformInset(3).Layout(gtx, func(gtx C) D {
+				box := mediaSize(gtx, m, gtx.Constraints.Max.X)
+				var kids []layout.Widget
+				if showName {
+					kids = append(kids, func(gtx C) D { return layout.Inset{Left: 7, Top: 4}.Layout(gtx, name) })
+				}
+				kids = append(kids, func(gtx C) D { return u.mediaBox(gtx, s, m, box, true) })
+				if m.Text != "" {
+					kids = append(kids, func(gtx C) D {
+						gtx.Constraints.Max.X = box.X
+						return layout.Inset{Left: 7, Right: 7, Top: 2, Bottom: 4}.Layout(gtx, u.text(m))
+					})
+				}
+				return column(gtx, gtx.Dp(4), kids...)
+			})
+		})
+
+	case store.KindDoc, store.KindAudio, store.KindVoice:
+		return surface(gtx, bg, line, 10, func(gtx C) D {
+			return layout.Inset{Left: 8, Right: 6, Top: 7, Bottom: 7}.Layout(gtx, func(gtx C) D {
+				var kids []layout.Widget
+				if showName {
+					kids = append(kids, func(gtx C) D { return layout.Inset{Left: 2}.Layout(gtx, name) })
+				}
+				kids = append(kids, func(gtx C) D { return u.fileCard(gtx, s, m) })
+				if m.Text != "" {
+					kids = append(kids, func(gtx C) D { return layout.Inset{Left: 2, Right: 4}.Layout(gtx, u.text(m)) })
+				}
+				return column(gtx, gtx.Dp(6), kids...)
+			})
+		})
+
+	case store.KindViewOnce:
+		return surface(gtx, bg, line, 10, func(gtx C) D {
+			return layout.Inset{Left: 10, Right: 12, Top: 7, Bottom: 7}.Layout(gtx, withName(5, func(gtx C) D {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						sz := image.Pt(gtx.Dp(26), gtx.Dp(26))
+						func() {
+							defer clip.Ellipse{Max: sz}.Push(gtx.Ops).Pop()
+							paint.Fill(gtx.Ops, colSel)
+						}()
+						gtx.Constraints = layout.Exact(sz)
+						return layout.Center.Layout(gtx, u.label(11, "1", colSoft, font.SemiBold, 1).Layout)
+					}),
+					layout.Rigid(layout.Spacer{Width: 9}.Layout),
+					layout.Rigid(func(gtx C) D {
+						return column(gtx, gtx.Dp(1),
+							u.label(12.5, "Tek gösterimlik medya", colText, font.Medium, 1).Layout,
+							u.label(11, "Sadece telefonda açılabilir", colFaint, font.Normal, 1).Layout)
+					}),
+				)
+			}))
+		})
+
+	case store.KindDeleted:
+		return surface(gtx, color.NRGBA{}, colBorder, 10, func(gtx C) D {
+			return layout.Inset{Left: 11, Right: 11, Top: 7, Bottom: 7}.Layout(gtx, func(gtx C) D {
+				l := u.label(12.5, "Bu mesaj silindi", colFaint, font.Normal, 1)
+				l.Font.Style = font.Italic
+				return l.Layout(gtx)
+			})
+		})
+	}
+
+	return surface(gtx, bg, line, 10, func(gtx C) D {
+		return layout.Inset{Left: 11, Right: 11, Top: 7, Bottom: 8}.Layout(gtx, withName(2, u.text(m)))
+	})
+}
+
+// text is the message body: selectable (copyable) text, or rich text with
+// clickable links when it contains any.
+func (u *UI) text(m store.Msg) layout.Widget {
+	return func(gtx C) D {
+		k := m.Key()
+		if parts := splitLinks(m.Text); parts != nil {
+			st := u.rich[k]
+			if st == nil {
+				st = new(richtext.InteractiveText)
+				u.rich[k] = st
+			}
+			for {
+				span, ev, ok := st.Update(gtx)
+				if !ok {
+					break
+				}
+				if ev.Type == richtext.Click {
+					if url, _ := span.Get("url").(string); url != "" {
+						go win32.ShellOpen(url)
+					}
+				}
+			}
+			spans := make([]richtext.SpanStyle, 0, len(parts))
+			for _, p := range parts {
+				sp := richtext.SpanStyle{Content: p.text, Size: 13, Color: colText, Font: font.Font{Typeface: "Inter"}}
+				if p.url != "" {
+					sp.Color = colAccent
+					sp.Interactive = true
+					sp.Set("url", p.url)
+				}
+				spans = append(spans, sp)
+			}
+			ts := richtext.Text(st, u.th.Shaper, spans...)
+			ts.LineHeightScale = 1.3
+			return ts.Layout(gtx)
+		}
+		sel := u.sels[k]
+		if sel == nil {
+			sel = new(widget.Selectable)
+			u.sels[k] = sel
+		}
+		l := u.label(13, m.Text, colText, font.Normal, 0)
+		l.State = sel
+		l.SelectionColor = colSelText
+		l.LineHeightScale = 1.3
+		return l.Layout(gtx)
+	}
+}
+
+// mediaSize picks a display box from the image's aspect ratio, capped both ways.
+func mediaSize(gtx C, m store.Msg, maxW int) image.Point {
+	w, h := m.W, m.H
+	if (w <= 0 || h <= 0) && len(m.Thumb) > 0 {
+		if cfg, _, err := image.DecodeConfig(bytes.NewReader(m.Thumb)); err == nil {
+			w, h = cfg.Width, cfg.Height
+		}
+	}
+	if w <= 0 || h <= 0 {
+		w, h = 4, 3
+	}
+	bw := min(gtx.Dp(300), maxW)
+	bh := bw * h / w
+	if lim := gtx.Dp(340); bh > lim {
+		bh = lim
+		bw = max(bh*w/h, gtx.Dp(120))
+	}
+	return image.Pt(bw, max(bh, gtx.Dp(60)))
+}
+
+// mediaBox draws a photo, video or sticker: thumbnail first, the decoded
+// full image when ready, and a download button on hover.
+func (u *UI) mediaBox(gtx C, s core.Snapshot, m store.Msg, box image.Point, rounded bool) D {
+	k := m.Key()
+	open, save := u.mediaBt.get(k), u.saveBt.get(k)
+	if open.Clicked(gtx) {
+		switch m.Kind {
+		case store.KindImage:
+			mm := m
+			u.lb = &mm
+		case store.KindVideo:
+			go u.a.OpenMedia(m)
+		}
+	}
+	if save.Clicked(gtx) {
+		go u.a.SaveMedia(m)
+	}
+
+	var full imgEntry
+	if m.Kind != store.KindVideo { // videos only have their thumbnail
+		full = u.imgs.get(fmt.Sprintf("m:%s:%d", k, box.X), func() (image.Image, error) {
+			p, err := u.a.EnsureLocal(m)
+			if err != nil {
+				return nil, err
+			}
+			img, err := imaging.DecodeFile(p)
+			if err != nil {
+				return nil, err
+			}
+			return imaging.Fit(img, box), nil
+		})
+	}
+	var thumb imgEntry
+	if !full.ok && len(m.Thumb) > 0 {
+		thumb = u.imgs.get("t:"+k, func() (image.Image, error) {
+			img, _, err := image.Decode(bytes.NewReader(m.Thumb))
+			return img, err
+		})
+	}
+
+	return layout.Stack{Alignment: layout.NE}.Layout(gtx,
+		layout.Stacked(func(gtx C) D {
+			return open.Layout(gtx, func(gtx C) D {
+				gtx.Constraints = layout.Exact(box)
+				r := 0
+				if rounded {
+					r = gtx.Dp(8)
+				}
+				defer clip.UniformRRect(image.Rectangle{Max: box}, r).Push(gtx.Ops).Pop()
+				switch {
+				case full.ok:
+					widget.Image{Src: full.op, Fit: widget.Contain, Position: layout.Center}.Layout(gtx)
+				case thumb.ok:
+					widget.Image{Src: thumb.op, Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
+				case m.Kind != store.KindSticker:
+					paint.Fill(gtx.Ops, colInput)
+				default:
+					layout.Center.Layout(gtx, u.label(11.5, "Çıkartma", colFaint, font.Normal, 1).Layout)
+				}
+				if m.Kind == store.KindVideo {
+					layout.Center.Layout(gtx, playBadge)
+				}
+				if s.Busy[k] || (full.loading && m.Kind == store.KindImage) {
+					layout.S.Layout(gtx, func(gtx C) D { return u.pill(gtx, "İndiriliyor…") })
+				}
+				return D{Size: box}
+			})
+		}),
+		layout.Stacked(func(gtx C) D {
+			if !open.Hovered() && !save.Hovered() {
+				return D{}
+			}
+			return layout.UniformInset(6).Layout(gtx, func(gtx C) D {
+				return save.Layout(gtx, func(gtx C) D {
+					sz := image.Pt(gtx.Dp(28), gtx.Dp(28))
+					fillRR(gtx, sz, rgba(0x000000, 0xA6), 6)
+					gtx.Constraints = layout.Exact(sz)
+					return layout.Center.Layout(gtx, func(gtx C) D { return strokeIcon(gtx, 17, colWhite, icDownload) })
+				})
+			})
+		}),
+	)
+}
+
+func playBadge(gtx C) D {
+	sz := image.Pt(gtx.Dp(44), gtx.Dp(44))
+	func() {
+		defer clip.Ellipse{Max: sz}.Push(gtx.Ops).Pop()
+		paint.Fill(gtx.Ops, rgba(0x000000, 0x99))
+	}()
+	gtx.Constraints = layout.Exact(sz)
+	return layout.Center.Layout(gtx, func(gtx C) D { return fillIcon(gtx, 22, colWhite, icPlay) })
+}
+
+func (u *UI) pill(gtx C, text string) D {
+	return layout.UniformInset(8).Layout(gtx, func(gtx C) D {
+		return withBg(gtx, rgba(0x000000, 0xA0), 6, func(gtx C) D {
+			return layout.Inset{Left: 8, Right: 8, Top: 3, Bottom: 3}.Layout(gtx,
+				u.label(11, text, colWhite, font.Medium, 1).Layout)
+		})
+	})
+}
+
+// fileCard is a document or audio row: icon, name, size, download button.
+func (u *UI) fileCard(gtx C, s core.Snapshot, m store.Msg) D {
+	k := m.Key()
+	open, save := u.mediaBt.get(k), u.saveBt.get(k)
+	if open.Clicked(gtx) {
+		go u.a.OpenMedia(m)
+	}
+	if save.Clicked(gtx) {
+		go u.a.SaveMedia(m)
+	}
+	title, ic := m.FileName, icFile
+	var sub []string
+	switch m.Kind {
+	case store.KindVoice, store.KindAudio:
+		title, ic = store.KindLabel[m.Kind], icPlay
+		if m.W > 0 {
+			sub = append(sub, fmt.Sprintf("%d:%02d", m.W/60, m.W%60))
+		}
+	default:
+		if e := strings.TrimPrefix(strings.ToUpper(filepath.Ext(m.FileName)), "."); e != "" {
+			sub = append(sub, e)
+		}
+	}
+	if hs := humanSize(m.Size); hs != "" {
+		sub = append(sub, hs)
+	}
+	if s.Busy[k] {
+		sub = append(sub, "indiriliyor…")
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx C) D {
+			return open.Layout(gtx, func(gtx C) D {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						sz := image.Pt(gtx.Dp(34), gtx.Dp(34))
+						bg := colSel
+						if open.Hovered() {
+							bg = rgb(0x26262E)
+						}
+						fillRR(gtx, sz, bg, 7)
+						gtx.Constraints = layout.Exact(sz)
+						return layout.Center.Layout(gtx, func(gtx C) D {
+							if m.Kind == store.KindDoc {
+								return strokeIcon(gtx, 18, colSoft, ic)
+							}
+							return fillIcon(gtx, 18, colSoft, ic)
+						})
+					}),
+					layout.Rigid(layout.Spacer{Width: 10}.Layout),
+					layout.Rigid(func(gtx C) D {
+						gtx.Constraints.Max.X = gtx.Dp(210)
+						return column(gtx, gtx.Dp(2),
+							u.label(12.5, title, colText, font.Medium, 1).Layout,
+							u.label(11, strings.Join(sub, " · "), colFaint, font.Normal, 1).Layout)
+					}),
+				)
+			})
+		}),
+		layout.Rigid(layout.Spacer{Width: 8}.Layout),
+		layout.Rigid(func(gtx C) D { return u.iconButton(gtx, save, icDownload, 28, colMuted, colSel) }),
+	)
+}

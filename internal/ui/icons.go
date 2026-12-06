@@ -1,4 +1,4 @@
-package main
+package ui
 
 import (
 	"image"
@@ -12,6 +12,7 @@ import (
 )
 
 // Thin stroked icons drawn from paths, so they stay crisp at any scale.
+// Coordinates are fractions of the icon size.
 
 type iconFn func(p *clip.Path, s float32)
 
@@ -108,18 +109,3 @@ var (
 		p.LineTo(pt(.48*s, .52*s))
 	}
 )
-
-// avatar palette for people without a picture: muted, distinct hues
-var avatarHues = []color.NRGBA{
-	rgb(0x5E6AD2), rgb(0x3E9B73), rgb(0xB7862E), rgb(0xC2484D), rgb(0x8B55C4),
-	rgb(0x2F8FC6), rgb(0xC25A8A), rgb(0x5A8F3A), rgb(0xC46A2E), rgb(0x4A7FA8),
-}
-
-func hueFor(key string) color.NRGBA {
-	var h uint32 = 2166136261
-	for i := 0; i < len(key); i++ {
-		h ^= uint32(key[i])
-		h *= 16777619
-	}
-	return avatarHues[h%uint32(len(avatarHues))]
-}

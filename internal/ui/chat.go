@@ -1,0 +1,249 @@
+package ui
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"gioui.org/font"
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+	"gioui.org/x/richtext"
+
+	core "wa-lite/internal/app"
+	"wa-lite/internal/store"
+)
+
+func isGroup(jid string) bool { return strings.HasSuffix(jid, "@g.us") }
+
+// chat is the right-hand pane: header, messages, composer.
+func (u *UI) chat(gtx C, s core.Snapshot) D {
+	if s.Selected == "" {
+		gtx.Constraints.Min = gtx.Constraints.Max
+		return layout.Center.Layout(gtx, u.label(12.5, "Soldan bir sohbet seç", colFaint, font.Normal, 1).Layout)
+	}
+	if s.Selected != u.shownChat {
+		u.openChat(gtx, s.Selected)
+	}
+	u.handleComposer(gtx, s)
+
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx C) D { return u.chatHeader(gtx, s) }),
+		layout.Rigid(hline),
+		layout.Flexed(1, func(gtx C) D {
+			return layout.Stack{Alignment: layout.SW}.Layout(gtx,
+				layout.Expanded(func(gtx C) D { return u.messages(gtx, s) }),
+				layout.Stacked(func(gtx C) D { return u.typing(gtx, s) }),
+			)
+		}),
+		layout.Rigid(func(gtx C) D { return u.composerBar(gtx, s) }),
+	)
+}
+
+// openChat resets per-chat widget state.
+func (u *UI) openChat(gtx C, jid string) {
+	u.shownChat = jid
+	u.msgList.Position = layout.Position{}
+	u.firstMsgID, u.anchorKey = "", ""
+	u.composer.SetText("")
+	u.mention = newMention()
+	u.sels = map[string]*widget.Selectable{}
+	u.rich = map[string]*richtext.InteractiveText{}
+	u.mediaBt, u.saveBt = clickables{}, clickables{}
+	gtx.Execute(key.FocusCmd{Tag: &u.composer})
+}
+
+func (u *UI) chatHeader(gtx C, s core.Snapshot) D {
+	var title string
+	for _, c := range s.Chats {
+		if c.JID == s.Selected {
+			title = c.Name
+		}
+	}
+	subtitle, subCol := "Grup", colFaint
+	if !isGroup(s.Selected) {
+		if i := strings.IndexByte(s.Selected, '@'); i > 0 {
+			subtitle = "+" + s.Selected[:i]
+		}
+		switch pr := s.Presence; {
+		case pr.Online:
+			subtitle, subCol = "çevrimiçi", colGreen
+		case !pr.LastSeen.IsZero():
+			subtitle = "son görülme " + lastSeen(pr.LastSeen)
+		}
+	}
+	return layout.Background{}.Layout(gtx, func(gtx C) D {
+		fillRect(gtx, gtx.Constraints.Min, colSurface)
+		return D{Size: gtx.Constraints.Min}
+	}, func(gtx C) D {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return layout.Inset{Left: 20, Right: 20, Top: 10, Bottom: 10}.Layout(gtx, func(gtx C) D {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx C) D { return u.avatar(gtx, s, s.Selected, title, 28) }),
+				layout.Rigid(layout.Spacer{Width: 10}.Layout),
+				layout.Rigid(u.label(13.5, title, colText, font.SemiBold, 1).Layout),
+				layout.Rigid(layout.Spacer{Width: 8}.Layout),
+				layout.Flexed(1, u.label(12, subtitle, subCol, font.Normal, 1).Layout),
+			)
+		})
+	})
+}
+
+// row is one line of the message list: a date separator or a message.
+type row struct {
+	day    string
+	msg    store.Msg
+	header bool // first of a run from the same sender
+}
+
+func (r row) key() string {
+	if r.day != "" {
+		return "day:" + r.day
+	}
+	return r.msg.Key()
+}
+
+func buildRows(msgs []store.Msg) []row {
+	rows := make([]row, 0, len(msgs)+8)
+	var prevDay time.Time
+	prevSender := ""
+	var prevTS int64
+	for i, m := range msgs {
+		t := time.Unix(m.TS, 0)
+		if i == 0 || !sameDay(t, prevDay) {
+			rows = append(rows, row{day: dayLabel(t)})
+			prevSender = ""
+		}
+		k := m.Sender
+		if m.FromMe {
+			k = "me"
+		}
+		rows = append(rows, row{msg: m, header: k != prevSender || m.TS-prevTS > 600})
+		prevSender, prevDay, prevTS = k, t, m.TS
+	}
+	return rows
+}
+
+func (u *UI) messages(gtx C, s core.Snapshot) D {
+	rows := buildRows(s.Msgs)
+	if len(rows) == 0 {
+		gtx.Constraints.Min = gtx.Constraints.Max
+		return layout.Center.Layout(gtx, u.label(12, "Henüz mesaj yok", colFaint, font.Normal, 1).Layout)
+	}
+
+	// Older messages were prepended: put the row that was on top back on top,
+	// so the view does not jump.
+	if first := s.Msgs[0].ID; u.firstMsgID != "" && first != u.firstMsgID && u.anchorKey != "" && u.msgList.Position.BeforeEnd {
+		for i, r := range rows {
+			if r.key() == u.anchorKey {
+				u.msgList.Position.First = i
+				break
+			}
+		}
+	}
+	u.firstMsgID = s.Msgs[0].ID
+
+	ls := material.List(u.th, &u.msgList)
+	styleScroll(&ls)
+	group := isGroup(s.Selected)
+	d := layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D {
+		return ls.Layout(gtx, len(rows), func(gtx C, i int) D {
+			r := rows[i]
+			if r.day != "" {
+				return u.daySep(gtx, r.day)
+			}
+			return u.msgRow(gtx, s, r, group)
+		})
+	})
+
+	p := u.msgList.Position
+	if p.First < len(rows) {
+		u.anchorKey = rows[p.First].key()
+	}
+	// paging: near the top, fetch the previous page
+	if s.MsgsMore && p.First <= 3 && !u.loadingMsgs.Swap(true) {
+		go func() {
+			defer u.loadingMsgs.Store(false)
+			u.a.LoadOlderMessages()
+		}()
+	}
+	return d
+}
+
+func (u *UI) daySep(gtx C, day string) D {
+	return layout.Inset{Top: 18, Bottom: 8, Left: 20, Right: 20}.Layout(gtx, func(gtx C) D {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		line := func(gtx C) D {
+			return layout.Center.Layout(gtx, func(gtx C) D {
+				gtx.Constraints.Max.Y = gtx.Dp(1)
+				return hline(gtx)
+			})
+		}
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, line),
+			layout.Rigid(func(gtx C) D {
+				return layout.Inset{Left: 12, Right: 12}.Layout(gtx, u.label(11, day, colFaint, font.Medium, 1).Layout)
+			}),
+			layout.Flexed(1, line),
+		)
+	})
+}
+
+// typing shows "X yazıyor…" at the bottom left of the conversation, where the
+// next message will appear.
+func (u *UI) typing(gtx C, s core.Snapshot) D {
+	names := s.Presence.Typing
+	if len(names) == 0 {
+		return D{}
+	}
+	text := "yazıyor"
+	if isGroup(s.Selected) {
+		switch len(names) {
+		case 1:
+			text = names[0] + " yazıyor"
+		case 2:
+			text = names[0] + " ve " + names[1] + " yazıyor"
+		default:
+			text = names[0] + " ve " + strconv.Itoa(len(names)-1) + " kişi daha yazıyor"
+		}
+	}
+	// three dots that light up in turn; redraw only while someone types
+	const step = 350 * time.Millisecond
+	phase := int(gtx.Now.UnixMilli()/step.Milliseconds()) % 3
+	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(step)})
+
+	return layout.Inset{Left: 20, Bottom: 14}.Layout(gtx, func(gtx C) D {
+		return surface(gtx, colTheirs, colBorder, 10, func(gtx C) D {
+			return layout.Inset{Left: 11, Right: 12, Top: 6, Bottom: 7}.Layout(gtx, func(gtx C) D {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						var kids []layout.FlexChild
+						for i := 0; i < 3; i++ {
+							col := colFaint
+							if i == phase {
+								col = colSoft
+							}
+							kids = append(kids, layout.Rigid(func(gtx C) D {
+								return layout.Inset{Right: 3}.Layout(gtx, func(gtx C) D { return dot(gtx, col, 5) })
+							}))
+						}
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx, kids...)
+					}),
+					layout.Rigid(layout.Spacer{Width: 6}.Layout),
+					layout.Rigid(u.label(12, text, colMuted, font.Normal, 1).Layout),
+				)
+			})
+		})
+	})
+}
+
+func msgMaxWidth(gtx C, full int, withAvatar bool) int {
+	w := full * 70 / 100
+	if withAvatar {
+		w -= gtx.Dp(36)
+	}
+	return max(w, gtx.Dp(160))
+}

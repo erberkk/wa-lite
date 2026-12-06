@@ -1,4 +1,4 @@
-package main
+package imaging
 
 import (
 	"bytes"
@@ -7,9 +7,9 @@ import (
 	"image/png"
 )
 
-// dibToImage decodes an uncompressed 24/32-bit device-independent bitmap (CF_DIB),
+// DIBToImage decodes an uncompressed 24/32-bit device-independent bitmap (CF_DIB),
 // which is what screenshots and most apps put on the clipboard.
-func dibToImage(b []byte) image.Image {
+func DIBToImage(b []byte) image.Image {
 	if len(b) < 40 {
 		return nil
 	}
@@ -63,7 +63,7 @@ func dibToImage(b []byte) image.Image {
 	return img
 }
 
-func encodePNG(img image.Image) []byte {
+func EncodePNG(img image.Image) []byte {
 	var buf bytes.Buffer
 	png.Encode(&buf, img)
 	return buf.Bytes()
