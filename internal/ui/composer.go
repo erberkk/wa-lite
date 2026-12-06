@@ -14,6 +14,7 @@ import (
 
 	core "wa-lite/internal/app"
 	"wa-lite/internal/platform/win32"
+	"wa-lite/internal/store"
 )
 
 // mentionState tracks an "@name" being typed in a group and the people
@@ -70,6 +71,21 @@ func (u *UI) handleComposer(gtx C, s core.Snapshot) {
 		}
 	}
 
+	if (u.editing != nil || u.replying != nil) && len(matches) == 0 && !u.ctx.open {
+		for {
+			ev, ok := gtx.Event(key.Filter{Focus: &u.composer, Name: key.NameEscape})
+			if !ok {
+				break
+			}
+			if e, ok := ev.(key.Event); ok && e.State == key.Press {
+				if u.editing != nil {
+					u.composer.SetText("")
+				}
+				u.editing, u.replying = nil, nil
+			}
+		}
+	}
+
 	// Ctrl+V: images and files become attachments; text is inserted as usual.
 	for {
 		ev, ok := gtx.Event(key.Filter{Focus: &u.composer, Name: "V", Required: key.ModShortcut})
@@ -91,14 +107,21 @@ func (u *UI) handleComposer(gtx C, s core.Snapshot) {
 		if !ok {
 			break
 		}
-		if sub, ok := ev.(widget.SubmitEvent); ok {
+		if sub, ok := ev.(widget.SubmitEvent); ok && u.editing != nil {
+			if text := strings.TrimSpace(sub.Text); text != "" && text != u.editing.Text {
+				go u.a.EditMessage(u.editing.Chat, u.editing.ID, text)
+			}
+			u.editing = nil
+			u.composer.SetText("")
+		} else if ok {
 			text, mentions := u.resolveMentions(strings.TrimSpace(sub.Text))
 			if text != "" || len(s.Attach) > 0 {
 				chat := s.Selected
-				go u.a.Compose(chat, text, mentions)
+				go u.a.Compose(chat, text, mentions, u.replyTo())
 			}
 			u.composer.SetText("")
 			u.mention = newMention()
+			u.replying = nil
 			u.msgList.Position = layout.Position{}
 		}
 	}
@@ -226,6 +249,14 @@ func (u *UI) composerBar(gtx C, s core.Snapshot) D {
 	return layout.Inset{Left: 16, Right: 16, Top: 4, Bottom: 14}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx C) D { return u.suggestions(gtx, s, matches) }),
+			layout.Rigid(func(gtx C) D { return u.replyBar(gtx, s) }),
+			layout.Rigid(func(gtx C) D {
+				if u.editing == nil {
+					return D{}
+				}
+				return layout.Inset{Bottom: 6, Left: 2}.Layout(gtx,
+					u.label(11.5, "Mesaj düzenleniyor — Enter kaydeder, Esc iptal eder", colAccent, font.Medium, 1).Layout)
+			}),
 			layout.Rigid(func(gtx C) D {
 				if s.Err == "" {
 					return D{}
@@ -265,6 +296,59 @@ func (u *UI) composerBar(gtx C, s core.Snapshot) D {
 			}),
 		)
 	})
+}
+
+// replyTo describes the message being answered, for sending.
+func (u *UI) replyTo() *core.Reply {
+	r := u.replying
+	if r == nil {
+		return nil
+	}
+	txt := firstOr(r.Text, firstOr(r.FileName, store.KindLabel[r.Kind]))
+	if rs := []rune(txt); len(rs) > 160 {
+		txt = string(rs[:160])
+	}
+	return &core.Reply{ID: r.ID, SenderRaw: r.SenderRaw, Sender: r.Sender, Text: txt}
+}
+
+// replyBar shows the message being answered above the input.
+func (u *UI) replyBar(gtx C, s core.Snapshot) D {
+	r := u.replying
+	if r == nil {
+		return D{}
+	}
+	if u.replyX.Clicked(gtx) {
+		u.replying = nil
+		return D{}
+	}
+	txt := firstOr(r.Text, firstOr(r.FileName, store.KindLabel[r.Kind]))
+	col := hueFor(r.Sender)
+	return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {
+		return surface(gtx, colInput, colBorder, 8, func(gtx C) D {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, func(gtx C) D {
+					return layout.Inset{Left: 12, Top: 6, Bottom: 7}.Layout(gtx, func(gtx C) D {
+						return column(gtx, gtx.Dp(1),
+							u.label(11.5, "Yanıtlanıyor · "+replyAuthor(s, *r), col, font.SemiBold, 1).Layout,
+							u.label(12, oneLine(txt), colMuted, font.Normal, 1).Layout)
+					})
+				}),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Right: 4}.Layout(gtx, func(gtx C) D {
+						return u.iconButton(gtx, &u.replyX, icClose, 26, colMuted, colHover)
+					})
+				}),
+			)
+		})
+	})
+}
+
+func firstOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 // suggestions lists group members matching the "@query" being typed.

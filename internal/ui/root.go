@@ -6,6 +6,7 @@ import (
 
 	"gioui.org/font"
 	"gioui.org/layout"
+	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -37,7 +38,6 @@ type UI struct {
 	loadingMsgs atomic.Bool
 	mediaBt     clickables
 	saveBt      clickables
-	sels        map[string]*widget.Selectable
 	rich        map[string]*richtext.InteractiveText
 
 	// composer
@@ -48,6 +48,10 @@ type UI struct {
 	pasted   chan string // clipboard text, inserted on the UI goroutine
 	mention  mentionState
 	memberBt clickables
+	editing  *store.Msg // own message being edited in the composer
+	replying *store.Msg // message being answered in the composer
+	replyX   widget.Clickable
+	ctx      ctxMenu
 
 	// image viewer
 	lb                          *store.Msg
@@ -68,7 +72,6 @@ func New(a *core.App, invalidate func()) *UI {
 		mediaBt:   clickables{},
 		saveBt:    clickables{},
 		memberBt:  clickables{},
-		sels:      map[string]*widget.Selectable{},
 		rich:      map[string]*richtext.InteractiveText{},
 		pasted:    make(chan string, 4),
 		mention:   newMention(),
@@ -106,14 +109,15 @@ func (u *UI) Layout(gtx C) D {
 		layout.Expanded(func(gtx C) D {
 			return layout.Flex{}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
-					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(312), gtx.Constraints.Max.Y))
-					fillRect(gtx, gtx.Constraints.Max, colSurface)
+					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(300), gtx.Constraints.Max.Y))
 					return u.sidebar(gtx, s)
 				}),
-				layout.Rigid(vline),
-				layout.Flexed(1, func(gtx C) D { return u.chat(gtx, s) }),
+				layout.Flexed(1, func(gtx C) D {
+					return layout.Inset{Right: 8, Bottom: 8}.Layout(gtx, func(gtx C) D { return u.card(gtx, s) })
+				}),
 			)
 		}),
+		layout.Expanded(u.ctxLayer),
 		layout.Expanded(func(gtx C) D {
 			if u.lb == nil {
 				return D{}
@@ -122,6 +126,22 @@ func (u *UI) Layout(gtx C) D {
 		}),
 		layout.Expanded(func(gtx C) D { return u.toast(gtx, s.Toast) }),
 	)
+}
+
+// card is the chat panel: a rounded, hairline-bordered surface floating on the
+// window background, like Linear's main pane.
+func (u *UI) card(gtx C, s core.Snapshot) D {
+	sz := gtx.Constraints.Max
+	rect := image.Rectangle{Max: sz}
+	r := gtx.Dp(10)
+	func() {
+		defer clip.UniformRRect(rect, r).Push(gtx.Ops).Pop()
+		paint.Fill(gtx.Ops, colCard)
+		gtx.Constraints = layout.Exact(sz)
+		u.chat(gtx, s)
+	}()
+	paint.FillShape(gtx.Ops, colBorder, clip.Stroke{Path: clip.UniformRRect(rect, r).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+	return D{Size: sz}
 }
 
 func (u *UI) toast(gtx C, msg string) D {

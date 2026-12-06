@@ -56,7 +56,6 @@ func (u *UI) sidebar(gtx C, s core.Snapshot) D {
 				})
 			})
 		}),
-		layout.Rigid(hline),
 		layout.Flexed(1, func(gtx C) D {
 			if len(chats) == 0 {
 				return layout.Inset{Top: 20, Left: 16, Right: 16}.Layout(gtx, func(gtx C) D {

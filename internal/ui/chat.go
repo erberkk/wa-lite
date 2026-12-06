@@ -9,7 +9,6 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/widget"
 	"gioui.org/widget/material"
 	"gioui.org/x/richtext"
 
@@ -34,9 +33,11 @@ func (u *UI) chat(gtx C, s core.Snapshot) D {
 		layout.Rigid(func(gtx C) D { return u.chatHeader(gtx, s) }),
 		layout.Rigid(hline),
 		layout.Flexed(1, func(gtx C) D {
-			return layout.Stack{Alignment: layout.SW}.Layout(gtx,
-				layout.Expanded(func(gtx C) D { return u.messages(gtx, s) }),
-				layout.Stacked(func(gtx C) D { return u.typing(gtx, s) }),
+			// the typing bubble takes its own row under the messages, so it
+			// never covers the last one
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Flexed(1, func(gtx C) D { return u.messages(gtx, s) }),
+				layout.Rigid(func(gtx C) D { return u.typing(gtx, s) }),
 			)
 		}),
 		layout.Rigid(func(gtx C) D { return u.composerBar(gtx, s) }),
@@ -49,8 +50,9 @@ func (u *UI) openChat(gtx C, jid string) {
 	u.msgList.Position = layout.Position{}
 	u.firstMsgID, u.anchorKey = "", ""
 	u.composer.SetText("")
+	u.editing, u.replying = nil, nil
+	u.ctx.open, u.ctx.swLive = false, false
 	u.mention = newMention()
-	u.sels = map[string]*widget.Selectable{}
 	u.rich = map[string]*richtext.InteractiveText{}
 	u.mediaBt, u.saveBt = clickables{}, clickables{}
 	gtx.Execute(key.FocusCmd{Tag: &u.composer})
@@ -75,20 +77,15 @@ func (u *UI) chatHeader(gtx C, s core.Snapshot) D {
 			subtitle = "son görülme " + lastSeen(pr.LastSeen)
 		}
 	}
-	return layout.Background{}.Layout(gtx, func(gtx C) D {
-		fillRect(gtx, gtx.Constraints.Min, colSurface)
-		return D{Size: gtx.Constraints.Min}
-	}, func(gtx C) D {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return layout.Inset{Left: 20, Right: 20, Top: 10, Bottom: 10}.Layout(gtx, func(gtx C) D {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx C) D { return u.avatar(gtx, s, s.Selected, title, 28) }),
-				layout.Rigid(layout.Spacer{Width: 10}.Layout),
-				layout.Rigid(u.label(13.5, title, colText, font.SemiBold, 1).Layout),
-				layout.Rigid(layout.Spacer{Width: 8}.Layout),
-				layout.Flexed(1, u.label(12, subtitle, subCol, font.Normal, 1).Layout),
-			)
-		})
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	return layout.Inset{Left: 20, Right: 20, Top: 10, Bottom: 10}.Layout(gtx, func(gtx C) D {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx C) D { return u.avatar(gtx, s, s.Selected, title, 28) }),
+			layout.Rigid(layout.Spacer{Width: 10}.Layout),
+			layout.Rigid(u.label(13.5, title, colText, font.SemiBold, 1).Layout),
+			layout.Rigid(layout.Spacer{Width: 8}.Layout),
+			layout.Flexed(1, u.label(12, subtitle, subCol, font.Normal, 1).Layout),
+		)
 	})
 }
 
@@ -215,7 +212,7 @@ func (u *UI) typing(gtx C, s core.Snapshot) D {
 	phase := int(gtx.Now.UnixMilli()/step.Milliseconds()) % 3
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(step)})
 
-	return layout.Inset{Left: 20, Bottom: 14}.Layout(gtx, func(gtx C) D {
+	return layout.Inset{Left: 20, Top: 2, Bottom: 10}.Layout(gtx, func(gtx C) D {
 		return surface(gtx, colTheirs, colBorder, 10, func(gtx C) D {
 			return layout.Inset{Left: 11, Right: 12, Top: 6, Bottom: 7}.Layout(gtx, func(gtx C) D {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,

@@ -6,6 +6,7 @@ import (
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waWeb"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 
@@ -115,6 +116,7 @@ func (a *App) toMsg(cli *whatsmeow.Client, evt *events.Message, live bool) (stor
 	if !fillContent(evt.Message, &m) {
 		return store.Msg{}, false
 	}
+	a.fillReply(cli, evt.Message, &m)
 	if m.FromMe && evt.SourceWebMsg != nil {
 		m.Ack = ackFromStatus(evt.SourceWebMsg.GetStatus())
 	}
@@ -122,6 +124,56 @@ func (a *App) toMsg(cli *whatsmeow.Client, evt *events.Message, live bool) (stor
 		return store.Msg{}, false
 	}
 	return m, true
+}
+
+// contextInfo is the quote/mention block of whichever message type carries it.
+func contextInfo(m *waE2E.Message) *waE2E.ContextInfo {
+	switch {
+	case m.GetExtendedTextMessage() != nil:
+		return m.GetExtendedTextMessage().GetContextInfo()
+	case m.GetImageMessage() != nil:
+		return m.GetImageMessage().GetContextInfo()
+	case m.GetVideoMessage() != nil:
+		return m.GetVideoMessage().GetContextInfo()
+	case m.GetDocumentMessage() != nil:
+		return m.GetDocumentMessage().GetContextInfo()
+	case m.GetAudioMessage() != nil:
+		return m.GetAudioMessage().GetContextInfo()
+	case m.GetStickerMessage() != nil:
+		return m.GetStickerMessage().GetContextInfo()
+	}
+	return nil
+}
+
+// quotePreview is the short line shown for a quoted message.
+func quotePreview(q *waE2E.Message) string {
+	var t store.Msg
+	if !fillContent(q, &t) {
+		return "Mesaj"
+	}
+	s := t.Text
+	if s == "" {
+		s = firstNonEmpty(t.FileName, store.KindLabel[t.Kind], "Mesaj")
+	}
+	if r := []rune(s); len(r) > 160 {
+		s = string(r[:160])
+	}
+	return s
+}
+
+// fillReply copies the quoted message, if any, into m.
+func (a *App) fillReply(cli *whatsmeow.Client, msg *waE2E.Message, m *store.Msg) {
+	ci := contextInfo(msg)
+	if ci == nil || ci.GetStanzaID() == "" {
+		return
+	}
+	m.ReplyID = ci.GetStanzaID()
+	m.ReplyText = quotePreview(ci.GetQuotedMessage())
+	if p, err := types.ParseJID(ci.GetParticipant()); err == nil && !p.IsEmpty() {
+		m.ReplyTo = a.norm(cli, p).String()
+	} else {
+		m.ReplyTo = m.Chat // one-to-one: the quoted message is from the other side
+	}
 }
 
 func ackFromStatus(st waWeb.WebMessageInfo_Status) int {

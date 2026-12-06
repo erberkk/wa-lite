@@ -180,7 +180,21 @@ func (a *App) loadMessages(chat string) {
 	a.mu.Unlock()
 	msgs, more := a.db.Messages(chat, limit)
 	isGroup := strings.HasSuffix(chat, "@"+types.GroupServer)
+	own := ""
+	if cli := a.client(); cli != nil {
+		own = ownJID(cli)
+	}
 	for i := range msgs {
+		if msgs[i].ReplyID != "" {
+			if msgs[i].ReplyTo == own {
+				msgs[i].ReplyName = "Sen"
+			} else {
+				msgs[i].ReplyName = a.resolveName(msgs[i].ReplyTo)
+			}
+			if strings.Contains(msgs[i].ReplyText, "@") {
+				msgs[i].ReplyText = a.nameMentions(msgs[i].ReplyText)
+			}
+		}
 		if isGroup && !msgs[i].FromMe {
 			msgs[i].SenderName = a.resolveName(msgs[i].Sender)
 		}

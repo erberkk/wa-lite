@@ -5,9 +5,10 @@ import "log"
 // Insert stores a message and bumps the chat's last message. Reports whether it was new.
 func Insert(x Execer, m Msg) bool {
 	res, err := x.Exec(`INSERT OR IGNORE INTO messages(chat,id,chat_raw,sender,sender_raw,from_me,ts,text,read,state,
-		kind,raw,thumb,w,h,file_name,size,mime,local,ack) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		kind,raw,thumb,w,h,file_name,size,mime,local,ack,reply_id,reply_to,reply_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		m.Chat, m.ID, m.ChatRaw, m.Sender, m.SenderRaw, m.FromMe, m.TS, m.Text, m.Read, m.State,
-		m.Kind, m.Raw, m.Thumb, m.W, m.H, m.FileName, m.Size, m.Mime, m.Local, m.Ack)
+		m.Kind, m.Raw, m.Thumb, m.W, m.H, m.FileName, m.Size, m.Mime, m.Local, m.Ack,
+		m.ReplyID, m.ReplyTo, m.ReplyText)
 	if err != nil {
 		log.Printf("insert msg: %v", err)
 		return false
@@ -49,6 +50,12 @@ func (d *DB) refreshPreview(chat string) {
 // SetText replaces a message body (edits).
 func (d *DB) SetText(chat, id, text string) {
 	d.Exec(`UPDATE messages SET text=? WHERE chat=? AND id=?`, text, chat, id)
+	d.refreshPreview(chat)
+}
+
+// Delete removes a message from this device only.
+func (d *DB) Delete(chat, id string) {
+	d.Exec(`DELETE FROM messages WHERE chat=? AND id=?`, chat, id)
 	d.refreshPreview(chat)
 }
 
@@ -117,7 +124,7 @@ func (d *DB) Chats(limit int) (out []Chat, more bool) {
 // Messages returns the newest limit messages of a chat, oldest first. more reports that older ones exist.
 func (d *DB) Messages(chat string, limit int) (out []Msg, more bool) {
 	rows, err := d.Query(`SELECT id,chat_raw,sender,sender_raw,from_me,ts,text,read,state,
-		kind,thumb,w,h,file_name,size,mime,local,ack FROM messages
+		kind,thumb,w,h,file_name,size,mime,local,ack,reply_id,reply_to,reply_text FROM messages
 		WHERE chat=? ORDER BY ts DESC, rowid DESC LIMIT ?`, chat, limit+1)
 	if err != nil {
 		log.Printf("messages: %v", err)
@@ -127,7 +134,8 @@ func (d *DB) Messages(chat string, limit int) (out []Msg, more bool) {
 	for rows.Next() {
 		m := Msg{Chat: chat}
 		if rows.Scan(&m.ID, &m.ChatRaw, &m.Sender, &m.SenderRaw, &m.FromMe, &m.TS, &m.Text, &m.Read, &m.State,
-			&m.Kind, &m.Thumb, &m.W, &m.H, &m.FileName, &m.Size, &m.Mime, &m.Local, &m.Ack) == nil {
+			&m.Kind, &m.Thumb, &m.W, &m.H, &m.FileName, &m.Size, &m.Mime, &m.Local, &m.Ack,
+			&m.ReplyID, &m.ReplyTo, &m.ReplyText) == nil {
 			out = append(out, m)
 		}
 	}

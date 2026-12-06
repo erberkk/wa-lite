@@ -22,7 +22,7 @@ func Run(w *app.Window, a *core.App) {
 			return
 		case app.Win32ViewEvent:
 			if e.HWND != 0 {
-				win32.StyleTitleBar(e.HWND, win32.ColorRef(HexSurface), win32.ColorRef(HexMuted), win32.ColorRef(HexBorder))
+				win32.StyleTitleBar(e.HWND, win32.ColorRef(HexSurface), win32.ColorRef(HexMuted), win32.ColorRef(HexSurface))
 				win32.SetWindowIcon(e.HWND, assets.Icon)
 				a.SetWindow(e.HWND)
 			}

@@ -38,6 +38,14 @@ func fillIcon(gtx layout.Context, size unit.Dp, col color.NRGBA, draw iconFn) la
 }
 
 var (
+	icReply iconFn = func(p *clip.Path, s float32) {
+		p.MoveTo(pt(.42*s, .26*s))
+		p.LineTo(pt(.2*s, .48*s))
+		p.LineTo(pt(.42*s, .7*s))
+		p.MoveTo(pt(.2*s, .48*s))
+		p.LineTo(pt(.6*s, .48*s))
+		p.CubeTo(pt(.8*s, .48*s), pt(.82*s, .6*s), pt(.82*s, .78*s))
+	}
 	icPlus iconFn = func(p *clip.Path, s float32) {
 		p.MoveTo(pt(.22*s, .5*s))
 		p.LineTo(pt(.78*s, .5*s))

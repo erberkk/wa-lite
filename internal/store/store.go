@@ -6,6 +6,7 @@ package store
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver
@@ -19,7 +20,7 @@ type Execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 const schema = `
 CREATE TABLE IF NOT EXISTS chats(
@@ -50,6 +51,9 @@ CREATE TABLE IF NOT EXISTS messages(
 	mime TEXT NOT NULL DEFAULT '',
 	local TEXT NOT NULL DEFAULT '',
 	ack INTEGER NOT NULL DEFAULT 0,
+	reply_id TEXT NOT NULL DEFAULT '',
+	reply_to TEXT NOT NULL DEFAULT '',
+	reply_text TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY(chat, id)
 );
 CREATE INDEX IF NOT EXISTS messages_chat_ts ON messages(chat, ts);
@@ -80,6 +84,12 @@ func Open(path string) (d *DB, reset bool, err error) {
 	db.QueryRow(`PRAGMA user_version`).Scan(&ver)
 	if ver == 2 { // v3 only adds delivery/read state
 		db.Exec(`ALTER TABLE messages ADD COLUMN ack INTEGER NOT NULL DEFAULT 0`)
+		ver = 3
+	}
+	if ver == 3 { // v4 adds the quoted message of a reply
+		db.Exec(`ALTER TABLE messages ADD COLUMN reply_id TEXT NOT NULL DEFAULT ''`)
+		db.Exec(`ALTER TABLE messages ADD COLUMN reply_to TEXT NOT NULL DEFAULT ''`)
+		db.Exec(`ALTER TABLE messages ADD COLUMN reply_text TEXT NOT NULL DEFAULT ''`)
 		ver = schemaVersion
 	}
 	if ver != schemaVersion {
@@ -92,6 +102,6 @@ func Open(path string) (d *DB, reset bool, err error) {
 		db.Close()
 		return nil, false, err
 	}
-	db.Exec(`PRAGMA user_version = 3`)
+	db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion))
 	return &DB{db}, reset, nil
 }

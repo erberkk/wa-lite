@@ -11,6 +11,7 @@ import (
 
 	"gioui.org/font"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
@@ -39,7 +40,18 @@ func (u *UI) msgRow(gtx C, s core.Snapshot, r row, group bool) D {
 			bubble := func(gtx C) D {
 				gtx.Constraints.Min.X = 0
 				gtx.Constraints.Max.X = maxW
-				return u.bubble(gtx, s, m, withAvatar && r.header)
+				rec := op.Record(gtx.Ops)
+				d := u.bubble(gtx, s, m, withAvatar && r.header)
+				call := rec.Stop()
+				dx := u.swipeDx(m)
+				if dx > 0 {
+					u.swipeHint(gtx, dx, d.Size.Y)
+				}
+				off := op.Offset(image.Pt(int(dx), 0)).Push(gtx.Ops)
+				call.Add(gtx.Ops)
+				off.Pop()
+				u.watch(gtx, m, d.Size)
+				return d
 			}
 			meta := func(gtx C) D { return u.msgMeta(gtx, m) }
 			if m.FromMe {
@@ -127,6 +139,12 @@ func (u *UI) bubble(gtx C, s core.Snapshot, m store.Msg, showName bool) D {
 				if showName {
 					kids = append(kids, func(gtx C) D { return layout.Inset{Left: 7, Top: 4}.Layout(gtx, name) })
 				}
+				if m.ReplyID != "" {
+					kids = append(kids, func(gtx C) D {
+						gtx.Constraints.Max.X = box.X
+						return layout.Inset{Left: 3, Right: 3, Top: 3}.Layout(gtx, u.quote(m))
+					})
+				}
 				kids = append(kids, func(gtx C) D { return u.mediaBox(gtx, s, m, box, true) })
 				if m.Text != "" {
 					kids = append(kids, func(gtx C) D {
@@ -144,6 +162,9 @@ func (u *UI) bubble(gtx C, s core.Snapshot, m store.Msg, showName bool) D {
 				var kids []layout.Widget
 				if showName {
 					kids = append(kids, func(gtx C) D { return layout.Inset{Left: 2}.Layout(gtx, name) })
+				}
+				if m.ReplyID != "" {
+					kids = append(kids, u.quote(m))
 				}
 				kids = append(kids, func(gtx C) D { return u.fileCard(gtx, s, m) })
 				if m.Text != "" {
@@ -187,7 +208,7 @@ func (u *UI) bubble(gtx C, s core.Snapshot, m store.Msg, showName bool) D {
 	}
 
 	return surface(gtx, bg, line, 10, func(gtx C) D {
-		return layout.Inset{Left: 11, Right: 11, Top: 7, Bottom: 8}.Layout(gtx, withName(2, u.text(m)))
+		return layout.Inset{Left: 11, Right: 11, Top: 7, Bottom: 8}.Layout(gtx, withName(2, u.withQuote(m, u.text(m))))
 	})
 }
 
@@ -227,14 +248,9 @@ func (u *UI) text(m store.Msg) layout.Widget {
 			ts.LineHeightScale = 1.3
 			return ts.Layout(gtx)
 		}
-		sel := u.sels[k]
-		if sel == nil {
-			sel = new(widget.Selectable)
-			u.sels[k] = sel
-		}
+		// Not selectable on purpose: a text selection would grab the drag that
+		// swipe-to-reply needs. Copy is in the right-click menu.
 		l := u.label(13, m.Text, colText, font.Normal, 0)
-		l.State = sel
-		l.SelectionColor = colSelText
 		l.LineHeightScale = 1.3
 		return l.Layout(gtx)
 	}

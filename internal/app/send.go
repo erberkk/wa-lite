@@ -37,9 +37,17 @@ func (a *App) RemoveAttachment(i int) {
 	})
 }
 
+// Reply names the message a new one answers.
+type Reply struct {
+	ID        string
+	SenderRaw string // author as WhatsApp knows them
+	Sender    string // author, normalized
+	Text      string // preview of the quoted message
+}
+
 // Compose sends the queued files (the text becomes the first one's caption) or
 // a text message. mentions are the JIDs referenced as "@<user>" in text.
-func (a *App) Compose(chat, text string, mentions []string) {
+func (a *App) Compose(chat, text string, mentions []string, reply *Reply) {
 	a.mu.Lock()
 	files := a.attach
 	a.attach = nil
@@ -47,7 +55,7 @@ func (a *App) Compose(chat, text string, mentions []string) {
 	a.changed()
 	if len(files) == 0 {
 		if text != "" {
-			a.sendText(chat, text, mentions)
+			a.sendText(chat, text, mentions, reply)
 		}
 		return
 	}
@@ -65,7 +73,7 @@ func (a *App) connected() bool {
 	return cli != nil && cli.IsConnected()
 }
 
-func (a *App) sendText(chat, text string, mentions []string) {
+func (a *App) sendText(chat, text string, mentions []string, reply *Reply) {
 	cli := a.client()
 	if !a.connected() {
 		a.set(func() { a.err = "Bağlantı yok, mesaj gönderilemedi." })
@@ -77,20 +85,74 @@ func (a *App) sendText(chat, text string, mentions []string) {
 	}
 	id := cli.GenerateMessageID()
 	own := ownJID(cli)
-	store.Insert(a.db, store.Msg{ID: id, Chat: chat, ChatRaw: chat, Sender: own, SenderRaw: own, FromMe: true,
-		TS: time.Now().Unix(), Text: text, Read: true, State: store.StateSending})
+	row := store.Msg{ID: id, Chat: chat, ChatRaw: chat, Sender: own, SenderRaw: own, FromMe: true,
+		TS: time.Now().Unix(), Text: text, Read: true, State: store.StateSending}
+	if reply != nil {
+		row.ReplyID, row.ReplyTo, row.ReplyText = reply.ID, reply.Sender, reply.Text
+	}
+	store.Insert(a.db, row)
 	a.db.MarkReadLocal(chat)
 	a.refresh(chat)
 
 	msg := &waE2E.Message{Conversation: proto.String(text)}
-	if len(mentions) > 0 {
-		msg = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
-			Text:        proto.String(text),
-			ContextInfo: &waE2E.ContextInfo{MentionedJID: mentions},
-		}}
+	if len(mentions) > 0 || reply != nil {
+		ci := &waE2E.ContextInfo{MentionedJID: mentions}
+		if reply != nil {
+			ci.StanzaID = proto.String(reply.ID)
+			ci.Participant = proto.String(reply.SenderRaw)
+			ci.QuotedMessage = &waE2E.Message{Conversation: proto.String(reply.Text)}
+		}
+		msg = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text), ContextInfo: ci}}
 	}
 	_, err = cli.SendMessage(context.Background(), to, msg, whatsmeow.SendRequestExtra{ID: id})
 	a.finishSend(chat, id, err)
+}
+
+// DeleteMessage removes a message. everyone revokes one of our own messages for
+// all participants; otherwise it only disappears from this device.
+func (a *App) DeleteMessage(chat, id string, everyone bool) {
+	if everyone {
+		cli := a.client()
+		if !a.connected() {
+			a.set(func() { a.err = "Bağlantı yok, mesaj silinemedi." })
+			return
+		}
+		to, err := types.ParseJID(chat)
+		if err != nil {
+			return
+		}
+		if _, err = cli.SendMessage(context.Background(), to, cli.BuildRevoke(to, types.EmptyJID, id)); err != nil {
+			log.Printf("revoke: %v", err)
+			a.set(func() { a.err = "Silinemedi: " + err.Error() })
+			return
+		}
+		a.db.SetDeleted(chat, id)
+	} else {
+		a.db.Delete(chat, id)
+	}
+	a.refresh(chat)
+}
+
+// EditMessage replaces the text of one of our own messages.
+func (a *App) EditMessage(chat, id, text string) {
+	cli := a.client()
+	if !a.connected() {
+		a.set(func() { a.err = "Bağlantı yok, mesaj düzenlenemedi." })
+		return
+	}
+	to, err := types.ParseJID(chat)
+	if err != nil {
+		return
+	}
+	_, err = cli.SendMessage(context.Background(), to,
+		cli.BuildEdit(to, id, &waE2E.Message{Conversation: proto.String(text)}))
+	if err != nil {
+		log.Printf("edit: %v", err)
+		a.set(func() { a.err = "Düzenlenemedi: " + err.Error() })
+		return
+	}
+	a.db.SetText(chat, id, text)
+	a.refresh(chat)
 }
 
 func (a *App) finishSend(chat, id string, err error) {

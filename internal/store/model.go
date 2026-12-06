@@ -60,6 +60,12 @@ type Msg struct {
 	Size     int64
 	Mime     string
 	Local    string // file on disk, if sent from here or downloaded
+
+	// Reply: the message this one answers (empty ReplyID when it is not a reply).
+	ReplyID   string
+	ReplyTo   string // author of the quoted message (normalized JID)
+	ReplyText string // short preview of the quoted message
+	ReplyName string // author resolved for display, not stored
 }
 
 // Key identifies a message across chats.
