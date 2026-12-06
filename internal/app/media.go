@@ -17,6 +17,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"google.golang.org/protobuf/proto"
 
+	"wa-lite/internal/imaging"
 	"wa-lite/internal/platform/win32"
 	"wa-lite/internal/store"
 )
@@ -194,7 +195,26 @@ func (a *App) SaveMedia(m store.Msg) {
 		a.ShowToast("Kaydedilemedi: " + err.Error())
 		return
 	}
-	a.ShowToast("İndirilenler'e kaydedildi: " + filepath.Base(dst))
+	a.ShowToast("Kaydedildi · " + filepath.Base(dst))
+}
+
+// CopyImage puts a photo or sticker on the Windows clipboard.
+func (a *App) CopyImage(m store.Msg) {
+	p, err := a.EnsureLocal(m)
+	if err != nil {
+		a.ShowToast("Kopyalanamadı: " + err.Error())
+		return
+	}
+	img, err := imaging.DecodeFile(p)
+	if err != nil {
+		a.ShowToast("Kopyalanamadı")
+		return
+	}
+	if win32.WriteClipboardImage(a.Window(), img) {
+		a.ShowToast("Resim kopyalandı")
+	} else {
+		a.ShowToast("Kopyalanamadı")
+	}
 }
 
 // SavePasted stores clipboard image bytes as a file and queues it for sending.

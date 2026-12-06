@@ -126,6 +126,23 @@ func (u *UI) handleComposer(gtx C, s core.Snapshot) {
 		}
 	}
 
+	if u.stickToggle.Clicked(gtx) {
+		u.stickerOpen = !u.stickerOpen
+		if u.stickerOpen {
+			u.stickers = core.Stickers()
+		}
+	}
+	if u.stickerOpen {
+		for {
+			ev, ok := gtx.Event(key.Filter{Focus: &u.composer, Name: key.NameEscape})
+			if !ok {
+				break
+			}
+			if e, ok := ev.(key.Event); ok && e.State == key.Press {
+				u.stickerOpen = false
+			}
+		}
+	}
 	if u.attachBt.Clicked(gtx) && !u.picking.Swap(true) {
 		go func() {
 			defer u.picking.Store(false)
@@ -249,6 +266,7 @@ func (u *UI) composerBar(gtx C, s core.Snapshot) D {
 	return layout.Inset{Left: 16, Right: 16, Top: 4, Bottom: 14}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx C) D { return u.suggestions(gtx, s, matches) }),
+			layout.Rigid(func(gtx C) D { return u.stickerPanel(gtx, s) }),
 			layout.Rigid(func(gtx C) D { return u.replyBar(gtx, s) }),
 			layout.Rigid(func(gtx C) D {
 				if u.editing == nil {
@@ -277,6 +295,13 @@ func (u *UI) composerBar(gtx C, s core.Snapshot) D {
 							return layout.Inset{Left: 4, Right: 12, Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
 								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 									layout.Rigid(func(gtx C) D { return u.iconButton(gtx, &u.attachBt, icPlus, 30, colMuted, colHover) }),
+									layout.Rigid(func(gtx C) D {
+										col := colMuted
+										if u.stickerOpen {
+											col = colAccent
+										}
+										return u.iconButton(gtx, &u.stickToggle, icSticker, 30, col, colHover)
+									}),
 									layout.Rigid(layout.Spacer{Width: 6}.Layout),
 									layout.Flexed(1, func(gtx C) D {
 										return layout.Inset{Top: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
@@ -358,7 +383,7 @@ func (u *UI) suggestions(gtx C, s core.Snapshot, matches []core.Member) D {
 	}
 	return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(320))
-		return surface(gtx, rgb(0x141418), colBorder, 8, func(gtx C) D {
+		return surface(gtx, rgb(0x0B0B0D), rgb(0x232327), 8, func(gtx C) D {
 			return layout.UniformInset(4).Layout(gtx, func(gtx C) D {
 				var rows []layout.FlexChild
 				for i, m := range matches {

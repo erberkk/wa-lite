@@ -31,7 +31,7 @@ func TestPaging(t *testing.T) {
 	if Insert(db, Msg{Chat: "b@s.whatsapp.net", ID: "x", TS: 100, Text: "hi"}) {
 		t.Error("duplicate insert reported as new")
 	}
-	chats, more := db.Chats(1)
+	chats, more := db.Chats(1, false)
 	if len(chats) != 1 || !more || chats[0].JID != "b@s.whatsapp.net" || chats[0].LastText != "Sen: hi" {
 		t.Errorf("chats = %+v more=%v", chats, more)
 	}

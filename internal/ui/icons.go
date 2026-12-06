@@ -38,6 +38,61 @@ func fillIcon(gtx layout.Context, size unit.Dp, col color.NRGBA, draw iconFn) la
 }
 
 var (
+	icSidebar iconFn = func(p *clip.Path, s float32) {
+		p.MoveTo(pt(.18*s, .24*s))
+		p.LineTo(pt(.82*s, .24*s))
+		p.LineTo(pt(.82*s, .76*s))
+		p.LineTo(pt(.18*s, .76*s))
+		p.Close()
+		p.MoveTo(pt(.4*s, .24*s))
+		p.LineTo(pt(.4*s, .76*s))
+	}
+	icPin iconFn = func(p *clip.Path, s float32) {
+		p.MoveTo(pt(.38*s, .18*s))
+		p.LineTo(pt(.66*s, .18*s))
+		p.MoveTo(pt(.44*s, .18*s))
+		p.LineTo(pt(.42*s, .46*s))
+		p.LineTo(pt(.3*s, .58*s))
+		p.LineTo(pt(.7*s, .58*s))
+		p.LineTo(pt(.58*s, .46*s))
+		p.LineTo(pt(.56*s, .18*s))
+		p.MoveTo(pt(.5*s, .58*s))
+		p.LineTo(pt(.5*s, .84*s))
+	}
+	icArchive iconFn = func(p *clip.Path, s float32) {
+		p.MoveTo(pt(.16*s, .24*s))
+		p.LineTo(pt(.84*s, .24*s))
+		p.LineTo(pt(.84*s, .4*s))
+		p.LineTo(pt(.16*s, .4*s))
+		p.Close()
+		p.MoveTo(pt(.22*s, .4*s))
+		p.LineTo(pt(.22*s, .78*s))
+		p.LineTo(pt(.78*s, .78*s))
+		p.LineTo(pt(.78*s, .4*s))
+		p.MoveTo(pt(.42*s, .54*s))
+		p.LineTo(pt(.58*s, .54*s))
+	}
+	icBack iconFn = func(p *clip.Path, s float32) {
+		p.MoveTo(pt(.6*s, .24*s))
+		p.LineTo(pt(.34*s, .5*s))
+		p.LineTo(pt(.6*s, .76*s))
+	}
+	icSticker iconFn = func(p *clip.Path, s float32) {
+		p.MoveTo(pt(.2*s, .2*s))
+		p.LineTo(pt(.8*s, .2*s))
+		p.LineTo(pt(.8*s, .56*s))
+		p.LineTo(pt(.56*s, .8*s))
+		p.LineTo(pt(.2*s, .8*s))
+		p.Close()
+		p.MoveTo(pt(.8*s, .56*s))
+		p.LineTo(pt(.62*s, .56*s))
+		p.LineTo(pt(.56*s, .62*s))
+		p.LineTo(pt(.56*s, .8*s))
+		p.MoveTo(pt(.36*s, .4*s))
+		p.LineTo(pt(.36*s, .44*s))
+		p.MoveTo(pt(.62*s, .4*s))
+		p.LineTo(pt(.62*s, .44*s))
+	}
 	icReply iconFn = func(p *clip.Path, s float32) {
 		p.MoveTo(pt(.42*s, .26*s))
 		p.LineTo(pt(.2*s, .48*s))

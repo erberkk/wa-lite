@@ -65,7 +65,7 @@ func (u *UI) lightbox(gtx C) D {
 	})
 	return layout.NE.Layout(gtx, func(gtx C) D {
 		return layout.UniformInset(12).Layout(gtx, func(gtx C) D {
-			return surface(gtx, rgb(0x17171B), colBorder, 8, func(gtx C) D {
+			return surface(gtx, rgb(0x0B0B0D), colBorder, 8, func(gtx C) D {
 				return layout.UniformInset(3).Layout(gtx, func(gtx C) D {
 					return layout.Flex{}.Layout(gtx,
 						layout.Rigid(func(gtx C) D { return u.iconButton(gtx, &u.lbSave, icDownload, 30, colSoft, colSel) }),

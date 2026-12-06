@@ -49,6 +49,8 @@ type App struct {
 	chatLimit int
 	chatsMore bool
 	unread    int
+	archView  bool // sidebar shows the archive
+	archCount int
 	selected  string
 	msgs      []store.Msg
 	msgLimit  int
@@ -97,6 +99,8 @@ type Snapshot struct {
 	Chats           []store.Chat
 	ChatsMore       bool
 	Unread          int // unread messages over all chats
+	ArchiveView     bool
+	ArchivedCount   int
 	Selected        string
 	Msgs            []store.Msg
 	MsgsMore        bool
@@ -143,6 +147,7 @@ func (a *App) Snapshot() Snapshot {
 		Ready: a.ready, LoggedIn: a.loggedIn,
 		Status: a.status, QR: a.qr, Err: a.err, Toast: a.toast,
 		Chats: a.chats, ChatsMore: a.chatsMore, Unread: a.unread,
+		ArchiveView: a.archView, ArchivedCount: a.archCount,
 		Selected: a.selected, Msgs: a.msgs, MsgsMore: a.msgsMore,
 		Attach: append([]string(nil), a.attach...), Busy: busy,
 		Presence: pr, Members: a.members[a.selected],

@@ -18,10 +18,10 @@ var (
 	procCoCreateInstance = ole32.NewProc("CoCreateInstance")
 	procDestroyIcon      = user32.NewProc("DestroyIcon")
 
-	clsidTaskbarList  = windows.GUID{Data1: 0x56FDF344, Data2: 0xFD6D, Data3: 0x11d0, Data4: [8]byte{0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90}}
-	iidTaskbarList3   = windows.GUID{Data1: 0xEA1AFB91, Data2: 0x9E28, Data3: 0x4B86, Data4: [8]byte{0x90, 0xE9, 0x9E, 0x9F, 0x8A, 0x5E, 0xEF, 0xAF}}
-	badgeOnce         sync.Once
-	badgeReq          = make(chan badgeJob, 1)
+	clsidTaskbarList = windows.GUID{Data1: 0x56FDF344, Data2: 0xFD6D, Data3: 0x11d0, Data4: [8]byte{0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90}}
+	iidTaskbarList3  = windows.GUID{Data1: 0xEA1AFB91, Data2: 0x9E28, Data3: 0x4B86, Data4: [8]byte{0x90, 0xE9, 0x9E, 0x9F, 0x8A, 0x5E, 0xEF, 0xAF}}
+	badgeOnce        sync.Once
+	badgeReq         = make(chan badgeJob, 1)
 )
 
 type badgeJob struct {

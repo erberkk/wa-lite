@@ -71,6 +71,12 @@ func (a *App) handleHistory(evt *events.HistorySync) {
 		if chat.Server == types.GroupServer {
 			store.PutName(tx, chat.String(), firstNonEmpty(conv.GetName(), conv.GetDisplayName()))
 		}
+		if conv.GetPinned() > 0 {
+			store.SetPinnedTx(tx, chat.String(), true)
+		}
+		if conv.GetArchived() {
+			store.SetArchivedTx(tx, chat.String(), true)
+		}
 		found := false
 		for _, hm := range conv.GetMessages() {
 			evt, err := cli.ParseWebMessage(raw, hm.GetMessage())
@@ -147,14 +153,14 @@ func (a *App) reloadChats() {
 		return
 	}
 	a.mu.Lock()
-	limit := a.chatLimit
+	limit, arch := a.chatLimit, a.archView
 	a.mu.Unlock()
-	chats, more := a.db.Chats(limit)
+	chats, more := a.db.Chats(limit, arch)
 	for i := range chats {
 		chats[i].Name = a.resolveName(chats[i].JID)
 	}
-	unread := a.db.TotalUnread()
-	a.set(func() { a.chats, a.chatsMore, a.unread = chats, more, unread })
+	unread, nArch := a.db.TotalUnread(), a.db.ArchivedCount()
+	a.set(func() { a.chats, a.chatsMore, a.unread, a.archCount = chats, more, unread, nArch })
 }
 
 // LoadMoreChats extends the sidebar by one page; call when the list nears its end.

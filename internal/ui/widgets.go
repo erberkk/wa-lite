@@ -96,8 +96,8 @@ func (u *UI) iconButton(gtx C, cl *widget.Clickable, ic iconFn, size unit.Dp, co
 }
 
 func styleScroll(ls *material.ListStyle) {
-	ls.Indicator.Color = rgb(0x26262C)
-	ls.Indicator.HoverColor = rgb(0x3A3A42)
+	ls.Indicator.Color = rgb(0x232327)
+	ls.Indicator.HoverColor = rgb(0x38383E)
 	ls.Indicator.MinorWidth = 4
 	ls.Indicator.CornerRadius = 2
 	ls.Track.Color = color.NRGBA{}

@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"math"
 	"strings"
 	"time"
 
@@ -33,13 +34,23 @@ const (
 
 // ctxMenu is the right-click menu on a message, plus the swipe-to-reply drag.
 type ctxMenu struct {
-	open   bool
-	msg    store.Msg
-	pos    image.Point
-	rect   image.Rectangle // last drawn menu, to tell clicks inside from outside
-	target *store.Msg      // message under the pointer when the right button went down
-	tags   map[string]*byte
-	btn    [5]widget.Clickable
+	open       bool
+	msg        store.Msg
+	pos        image.Point
+	rect       image.Rectangle // last drawn menu, to tell clicks inside from outside
+	target     *store.Msg      // message under the pointer when the right button went down
+	chat       *store.Chat     // chat the menu is open for (sidebar), else msg
+	chatTarget *store.Chat     // chat row under the pointer when the right button went down
+	tags       map[string]*byte
+	btn        [8]widget.Clickable
+
+	// reordering: a pinned chat being dragged up or down the sidebar
+	pdKey   string
+	pdY0    float32
+	pdDy    float32
+	pdStart bool
+	pdLive  bool
+	pdEnd   time.Time
 
 	// swipe: a message being dragged to the right
 	swKey   string
@@ -171,8 +182,18 @@ func (u *UI) menuActions(m store.Msg) []menuAction {
 	if canReply(m) {
 		out = append(out, menuAction{label: "Yanıtla", run: func(gtx C) { u.startReply(gtx, m) }})
 	}
+	if m.Kind == store.KindImage || m.Kind == store.KindSticker {
+		out = append(out, menuAction{label: "Resmi kopyala", run: func(gtx C) { go u.a.CopyImage(m) }})
+	}
+	if m.Kind == store.KindImage || m.Kind == store.KindVideo || m.Kind == store.KindDoc {
+		out = append(out, menuAction{label: "Kaydet", run: func(gtx C) { go u.a.SaveMedia(m) }})
+	}
 	if canCopy(m) {
-		out = append(out, menuAction{label: "Kopyala", run: func(gtx C) {
+		lbl := "Kopyala"
+		if m.Kind != store.KindText {
+			lbl = "Metni kopyala"
+		}
+		out = append(out, menuAction{label: lbl, run: func(gtx C) {
 			gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(m.Text))})
 		}})
 	}
@@ -189,6 +210,86 @@ func (u *UI) menuActions(m store.Msg) []menuAction {
 	if canRevoke(m) {
 		out = append(out, menuAction{label: "Herkesten sil", danger: true, run: func(gtx C) { u.forget(m, true) }})
 	}
+	return out
+}
+
+// watchChat makes a sidebar row open the chat menu on right click.
+func (u *UI) watchChat(gtx C, ch store.Chat, size image.Point) {
+	c := &u.ctx
+	if c.tags == nil {
+		c.tags = map[string]*byte{}
+	}
+	k := "chat:" + ch.JID
+	tag := c.tags[k]
+	if tag == nil {
+		tag = new(byte)
+		c.tags[k] = tag
+	}
+	rowH := float32(size.Y + gtx.Dp(2))
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: tag,
+			Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel})
+		if !ok {
+			break
+		}
+		e, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		switch e.Kind {
+		case pointer.Press:
+			if e.Buttons.Contain(pointer.ButtonSecondary) {
+				cc := ch
+				c.chatTarget = &cc
+			} else if ch.Pinned && e.Buttons.Contain(pointer.ButtonPrimary) {
+				c.pdKey, c.pdDy, c.pdStart, c.pdLive = ch.JID, 0, false, false
+			}
+		case pointer.Drag:
+			if c.pdKey != ch.JID {
+				continue
+			}
+			if !c.pdStart { // drag positions need a reference of their own
+				c.pdY0, c.pdStart = e.Position.Y, true
+				continue
+			}
+			c.pdDy = e.Position.Y - c.pdY0
+			if c.pdDy > float32(gtx.Dp(6)) || c.pdDy < -float32(gtx.Dp(6)) {
+				c.pdLive = true
+			}
+		case pointer.Release:
+			if c.pdKey == ch.JID && c.pdLive {
+				if steps := int(math.Round(float64(c.pdDy / rowH))); steps != 0 {
+					go u.a.MovePinned(ch.JID, steps)
+				}
+				c.pdEnd = gtx.Now
+			}
+			c.pdKey, c.pdLive, c.pdDy = "", false, 0
+		case pointer.Cancel:
+			c.pdKey, c.pdLive, c.pdDy = "", false, 0
+		}
+	}
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, tag)
+}
+
+func (u *UI) chatActions(ch store.Chat) []menuAction {
+	var out []menuAction
+	if ch.Unread > 0 {
+		out = append(out, menuAction{label: "Okundu işaretle", run: func(gtx C) { go u.a.MarkRead(ch.JID) }})
+	}
+	if !ch.Archived {
+		l := "Sabitle"
+		if ch.Pinned {
+			l = "Sabitlemeyi kaldır"
+		}
+		out = append(out, menuAction{label: l, run: func(gtx C) { go u.a.PinChat(ch.JID, !ch.Pinned) }})
+	}
+	l := "Arşivle"
+	if ch.Archived {
+		l = "Arşivden çıkar"
+	}
+	out = append(out, menuAction{label: l, run: func(gtx C) { go u.a.ArchiveChat(ch.JID, !ch.Archived, ch.LastTS) }})
 	return out
 }
 
@@ -222,12 +323,17 @@ func (u *UI) ctxLayer(gtx C) D {
 			continue
 		}
 		c.open = false
-		if e.Buttons.Contain(pointer.ButtonSecondary) && c.target != nil {
-			c.open, c.msg, c.pos = true, *c.target, pt
+		if e.Buttons.Contain(pointer.ButtonSecondary) {
+			switch {
+			case c.chatTarget != nil:
+				c.open, c.chat, c.pos = true, c.chatTarget, pt
+			case c.target != nil:
+				c.open, c.chat, c.msg, c.pos = true, nil, *c.target, pt
+			}
 		}
-		c.target = nil
+		c.target, c.chatTarget = nil, nil
 	}
-	c.target = nil
+	c.target, c.chatTarget = nil, nil
 	func() {
 		defer pointer.PassOp{}.Push(gtx.Ops).Pop()
 		defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
@@ -246,7 +352,12 @@ func (u *UI) ctxLayer(gtx C) D {
 		}
 	}
 
-	acts := u.menuActions(c.msg)
+	var acts []menuAction
+	if c.chat != nil {
+		acts = u.chatActions(*c.chat)
+	} else {
+		acts = u.menuActions(c.msg)
+	}
 	for i := range acts {
 		if c.btn[i].Clicked(gtx) {
 			acts[i].run(gtx)
@@ -267,7 +378,7 @@ func (u *UI) ctxLayer(gtx C) D {
 	c.rect = image.Rect(x, y, x+w, y+h)
 	defer offset(gtx, image.Pt(x, y))()
 	gtx.Constraints = layout.Constraints{Max: image.Pt(w, size.Y)}
-	surface(gtx, rgb(0x161618), rgb(0x2A2A2E), 8, func(gtx C) D {
+	surface(gtx, rgb(0x0B0B0D), rgb(0x2A2A2F), 8, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return layout.UniformInset(4).Layout(gtx, func(gtx C) D {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, items...)

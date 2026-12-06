@@ -7,6 +7,8 @@ type Chat struct {
 	LastTS   int64
 	LastText string
 	Unread   int
+	Pinned   bool
+	Archived bool
 }
 
 // Send states of an outgoing message.

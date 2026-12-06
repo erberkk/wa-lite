@@ -26,27 +26,27 @@ func rgba(c uint32, a uint8) color.NRGBA {
 // Palette. Caption, sidebar and chat header share one surface so the native
 // title bar blends into the window.
 const (
-	HexSurface = 0x0D0D0F // window, sidebar and native caption
-	HexBorder  = 0x242428
-	HexMuted   = 0x8B8D95
+	HexSurface = 0x000000 // window, sidebar and native caption: OLED black
+	HexBorder  = 0x1B1B1F
+	HexMuted   = 0x85878F
 )
 
 var (
 	colSurface  = rgb(HexSurface)
 	colBg       = rgb(HexSurface)
-	colCard     = rgb(0x151517) // the floating chat panel
+	colCard     = rgb(0x060607) // the floating chat panel
 	colBorder   = rgb(HexBorder)
-	colHover    = rgb(0x19191C)
-	colSel      = rgb(0x212125)
-	colInput    = rgb(0x1B1B1E)
+	colHover    = rgb(0x0F0F11)
+	colSel      = rgb(0x18181B)
+	colInput    = rgb(0x0C0C0E)
 	colText     = rgb(0xECECEE)
-	colSoft     = rgb(0xB4B6BE)
+	colSoft     = rgb(0xB0B2BA)
 	colMuted    = rgb(HexMuted)
-	colFaint    = rgb(0x5F616B)
+	colFaint    = rgb(0x5A5C65)
 	colAccent   = rgb(0x6C77DC)
-	colMine     = rgb(0x2A2C37)
-	colMineLine = rgb(0x363847)
-	colTheirs   = rgb(0x1E1E21)
+	colMine     = rgb(0x171926)
+	colMineLine = rgb(0x252944)
+	colTheirs   = rgb(0x111113)
 	colGreen    = rgb(0x4CB782)
 	colAmber    = rgb(0xD9A440)
 	colRed      = rgb(0xE5484D)

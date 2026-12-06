@@ -52,6 +52,8 @@ func (u *UI) openChat(gtx C, jid string) {
 	u.composer.SetText("")
 	u.editing, u.replying = nil, nil
 	u.ctx.open, u.ctx.swLive = false, false
+	u.jump, u.hlID, u.stickerOpen = "", "", false
+	u.quoteBt = clickables{}
 	u.mention = newMention()
 	u.rich = map[string]*richtext.InteractiveText{}
 	u.mediaBt, u.saveBt = clickables{}, clickables{}
@@ -143,6 +145,8 @@ func (u *UI) messages(gtx C, s core.Snapshot) D {
 	}
 	u.firstMsgID = s.Msgs[0].ID
 
+	u.resolveJump(gtx, s, rows)
+
 	ls := material.List(u.th, &u.msgList)
 	styleScroll(&ls)
 	group := isGroup(s.Selected)
@@ -152,7 +156,7 @@ func (u *UI) messages(gtx C, s core.Snapshot) D {
 			if r.day != "" {
 				return u.daySep(gtx, r.day)
 			}
-			return u.msgRow(gtx, s, r, group)
+			return u.highlighted(gtx, r.msg.ID, func(gtx C) D { return u.msgRow(gtx, s, r, group) })
 		})
 	})
 
@@ -168,6 +172,60 @@ func (u *UI) messages(gtx C, s core.Snapshot) D {
 		}()
 	}
 	return d
+}
+
+// resolveJump scrolls to the message a quote points at, loading older pages
+// until it turns up, then starts the highlight.
+func (u *UI) resolveJump(gtx C, s core.Snapshot, rows []row) {
+	if u.jump == "" {
+		return
+	}
+	for i, r := range rows {
+		if r.day == "" && r.msg.ID == u.jump {
+			u.msgList.Position.First, u.msgList.Position.Offset, u.msgList.Position.BeforeEnd = max(i-1, 0), 0, true
+			u.hlID, u.hlAt = u.jump, gtx.Now
+			u.jump = ""
+			return
+		}
+	}
+	u.jumpTries++
+	if !s.MsgsMore || u.jumpTries > 60 {
+		u.jump = ""
+		u.a.ShowToast("Alıntılanan mesaj bulunamadı")
+		return
+	}
+	if !u.loadingMsgs.Swap(true) {
+		go func() {
+			defer u.loadingMsgs.Store(false)
+			u.a.LoadOlderMessages()
+		}()
+	}
+	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(80 * time.Millisecond)})
+}
+
+// highlighted washes the message the user jumped to in the accent colour; the
+// wash holds for a moment, then fades out.
+func (u *UI) highlighted(gtx C, id string, w layout.Widget) D {
+	if id != u.hlID {
+		return w(gtx)
+	}
+	const hold, fade = 600 * time.Millisecond, 900 * time.Millisecond
+	el := gtx.Now.Sub(u.hlAt)
+	if el >= hold+fade {
+		u.hlID = ""
+		return w(gtx)
+	}
+	a := float32(1)
+	if el > hold {
+		a = 1 - float32(el-hold)/float32(fade)
+	}
+	gtx.Execute(op.InvalidateCmd{})
+	return layout.Background{}.Layout(gtx, func(gtx C) D {
+		c := colAccent
+		c.A = uint8(0x1E * a)
+		fillRR(gtx, gtx.Constraints.Min, c, 8)
+		return D{Size: gtx.Constraints.Min}
+	}, w)
 }
 
 func (u *UI) daySep(gtx C, day string) D {
@@ -212,6 +270,7 @@ func (u *UI) typing(gtx C, s core.Snapshot) D {
 	phase := int(gtx.Now.UnixMilli()/step.Milliseconds()) % 3
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(step)})
 
+	gtx.Constraints.Min.X = 0
 	return layout.Inset{Left: 20, Top: 2, Bottom: 10}.Layout(gtx, func(gtx C) D {
 		return surface(gtx, colTheirs, colBorder, 10, func(gtx C) D {
 			return layout.Inset{Left: 11, Right: 12, Top: 6, Bottom: 7}.Layout(gtx, func(gtx C) D {

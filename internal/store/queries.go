@@ -59,6 +59,19 @@ func (d *DB) Delete(chat, id string) {
 	d.refreshPreview(chat)
 }
 
+// DeleteChatUpTo removes a chat's messages up to ts (a chat deleted on the
+// phone); the row goes too when nothing newer is left.
+func (d *DB) DeleteChatUpTo(chat string, ts int64) {
+	d.Exec(`DELETE FROM messages WHERE chat=? AND ts<=?`, chat, ts)
+	var n int
+	d.QueryRow(`SELECT count(*) FROM messages WHERE chat=?`, chat).Scan(&n)
+	if n == 0 {
+		d.Exec(`DELETE FROM chats WHERE jid=?`, chat)
+	} else {
+		d.refreshPreview(chat)
+	}
+}
+
 // SetDeleted turns a message into a "deleted" tombstone.
 func (d *DB) SetDeleted(chat, id string) {
 	d.Exec(`UPDATE messages SET text='', kind=?, raw=NULL, thumb=NULL WHERE chat=? AND id=?`, KindDeleted, chat, id)
@@ -102,8 +115,9 @@ func (d *DB) Name(jid string) string {
 }
 
 // Chats returns the most recent chats, newest first. more reports that older ones exist.
-func (d *DB) Chats(limit int) (out []Chat, more bool) {
-	rows, err := d.Query(`SELECT jid,last_ts,last_text,unread FROM chats ORDER BY last_ts DESC LIMIT ?`, limit+1)
+func (d *DB) Chats(limit int, archived bool) (out []Chat, more bool) {
+	rows, err := d.Query(`SELECT jid,last_ts,last_text,unread,pinned,archived FROM chats WHERE archived=? AND (archived=1 OR last_ts>0)
+		ORDER BY pinned DESC, pin_order ASC, last_ts DESC LIMIT ?`, archived, limit+1)
 	if err != nil {
 		log.Printf("chats: %v", err)
 		return nil, false
@@ -111,7 +125,7 @@ func (d *DB) Chats(limit int) (out []Chat, more bool) {
 	defer rows.Close()
 	for rows.Next() {
 		var c Chat
-		if rows.Scan(&c.JID, &c.LastTS, &c.LastText, &c.Unread) == nil {
+		if rows.Scan(&c.JID, &c.LastTS, &c.LastText, &c.Unread, &c.Pinned, &c.Archived) == nil {
 			out = append(out, c)
 		}
 	}
@@ -166,9 +180,70 @@ func (d *DB) UnreadIncoming(chat string) []Msg {
 	return out
 }
 
+// SetPinnedTx and SetArchivedTx mark chats from history sync inside a transaction.
+func SetPinnedTx(x Execer, chat string, v bool) {
+	if !v { // never create a row just to say "not pinned"
+		x.Exec(`UPDATE chats SET pinned=0 WHERE jid=?`, chat)
+		return
+	}
+	x.Exec(`INSERT INTO chats(jid,pinned) VALUES(?,1) ON CONFLICT(jid) DO UPDATE SET pinned=1
+		WHERE pinned=0`, chat)
+	// a newly pinned chat goes first
+	x.Exec(`UPDATE chats SET pin_order=(SELECT COALESCE(MIN(pin_order),0)-1 FROM chats WHERE pinned=1 AND jid<>?)
+		WHERE jid=? AND pin_order=0`, chat, chat)
+}
+
+// PinnedJIDs lists pinned chats in their display order.
+func (d *DB) PinnedJIDs() (out []string) {
+	rows, err := d.Query(`SELECT jid FROM chats WHERE pinned=1 AND archived=0 ORDER BY pin_order ASC, last_ts DESC`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var j string
+		if rows.Scan(&j) == nil {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// SetPinOrder stores the display order of the pinned chats.
+func (d *DB) SetPinOrder(jids []string) {
+	for i, j := range jids {
+		d.Exec(`UPDATE chats SET pin_order=? WHERE jid=?`, i+1, j)
+	}
+}
+
+func SetArchivedTx(x Execer, chat string, v bool) {
+	if !v {
+		x.Exec(`UPDATE chats SET archived=0 WHERE jid=?`, chat)
+		return
+	}
+	x.Exec(`INSERT INTO chats(jid,archived) VALUES(?,1) ON CONFLICT(jid) DO UPDATE SET archived=1`, chat)
+}
+
+// SetPinned pins or unpins a chat (pinned chats sort first).
+func (d *DB) SetPinned(chat string, v bool) { SetPinnedTx(d, chat, v) }
+
+// SetArchived archives or restores a chat; archiving also unpins it.
+func (d *DB) SetArchived(chat string, v bool) {
+	SetArchivedTx(d, chat, v)
+	if v {
+		d.Exec(`UPDATE chats SET pinned=0 WHERE jid=?`, chat)
+	}
+}
+
+// ArchivedCount is the number of archived chats.
+func (d *DB) ArchivedCount() (n int) {
+	d.QueryRow(`SELECT count(*) FROM chats WHERE archived=1`).Scan(&n)
+	return
+}
+
 // TotalUnread counts unread incoming messages over every chat.
 func (d *DB) TotalUnread() (n int) {
-	d.QueryRow(`SELECT COALESCE(SUM(unread),0) FROM chats`).Scan(&n)
+	d.QueryRow(`SELECT COALESCE(SUM(unread),0) FROM chats WHERE archived=0`).Scan(&n)
 	return
 }
 

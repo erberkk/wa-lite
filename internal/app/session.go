@@ -64,6 +64,7 @@ func (a *App) connect() {
 		return
 	}
 	cli := whatsmeow.NewClient(dev, diag.WALogger{})
+	cli.EmitAppStateEventsOnFullSync = true // pins and archive arrive with the first full sync
 	cli.AddEventHandler(a.onEvent)
 	loggedIn := dev.ID != nil
 	a.set(func() {
@@ -115,6 +116,7 @@ func (a *App) onEvent(evt any) {
 	case *events.Connected:
 		a.set(func() { a.status = StatusOnline })
 		go a.syncGroupNames()
+		go a.syncChatFlags()
 		go a.updateAvailability()
 	case *events.Disconnected, *events.StreamReplaced, *events.KeepAliveTimeout:
 		a.set(func() { a.status = StatusOffline })
@@ -140,6 +142,19 @@ func (a *App) onEvent(evt any) {
 		}
 	case *events.Receipt:
 		a.handleReceipt(v)
+	case *events.Pin:
+		a.db.SetPinned(a.norm(a.client(), v.JID).String(), v.Action.GetPinned())
+		a.reloadChats()
+	case *events.DeleteChat:
+		a.db.DeleteChatUpTo(a.norm(a.client(), v.JID).String(), v.Timestamp.Unix())
+		a.dropOpenChat(a.norm(a.client(), v.JID).String())
+		a.refresh("")
+	case *events.ClearChat:
+		a.db.DeleteChatUpTo(a.norm(a.client(), v.JID).String(), v.Timestamp.Unix())
+		a.refresh("")
+	case *events.Archive:
+		a.db.SetArchived(a.norm(a.client(), v.JID).String(), v.Action.GetArchived())
+		a.reloadChats()
 
 	case *events.Presence:
 		a.handlePresence(v)

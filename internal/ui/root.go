@@ -3,11 +3,13 @@ package ui
 import (
 	"image"
 	"sync/atomic"
+	"time"
 
 	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 	"gioui.org/x/richtext"
@@ -53,6 +55,29 @@ type UI struct {
 	replyX   widget.Clickable
 	ctx      ctxMenu
 
+	// jumping to a quoted message
+	jump      string // id of the message to scroll to
+	jumpTries int
+	hlID      string // message being highlighted
+	hlAt      time.Time
+	quoteBt   clickables
+
+	// sidebar
+	collapsed bool
+	filter    int // 0 all, 1 unread, 2 groups
+	sbToggle  widget.Clickable
+	archBack  widget.Clickable
+	archOpen  widget.Clickable
+	filterBt  [3]widget.Clickable
+
+	// stickers
+	stickerOpen bool
+	stickers    []string
+	stickBt     clickables
+	stickAdd    widget.Clickable
+	stickToggle widget.Clickable
+	stickList   widget.List
+
 	// image viewer
 	lb                          *store.Msg
 	lbBack, lbSave, lbOpen, lbX widget.Clickable
@@ -75,7 +100,11 @@ func New(a *core.App, invalidate func()) *UI {
 		rich:      map[string]*richtext.InteractiveText{},
 		pasted:    make(chan string, 4),
 		mention:   newMention(),
+		quoteBt:   clickables{},
+		stickBt:   clickables{},
+		collapsed: loadCollapsed(),
 	}
+	u.stickList.Axis = layout.Vertical
 	u.chatList.Axis = layout.Vertical
 	u.msgList.Axis = layout.Vertical
 	u.msgList.ScrollToEnd = true
@@ -105,11 +134,16 @@ func (u *UI) Layout(gtx C) D {
 		}
 	}
 
+	u.shortcuts(gtx)
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx C) D {
 			return layout.Flex{}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
-					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(300), gtx.Constraints.Max.Y))
+					w := 300
+					if u.collapsed {
+						w = 68
+					}
+					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(unit.Dp(w)), gtx.Constraints.Max.Y))
 					return u.sidebar(gtx, s)
 				}),
 				layout.Flexed(1, func(gtx C) D {
@@ -149,10 +183,20 @@ func (u *UI) toast(gtx C, msg string) D {
 		return D{}
 	}
 	return layout.S.Layout(gtx, func(gtx C) D {
-		return layout.Inset{Bottom: 84}.Layout(gtx, func(gtx C) D {
-			return surface(gtx, rgb(0x1A1A1F), rgb(0x2A2A31), 8, func(gtx C) D {
-				return layout.Inset{Left: 14, Right: 14, Top: 8, Bottom: 8}.Layout(gtx,
-					u.label(12.5, msg, colText, font.Medium, 1).Layout)
+		return layout.Inset{Bottom: 78}.Layout(gtx, func(gtx C) D {
+			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(360))
+			return surface(gtx, rgb(0x0B0B0D), rgb(0x2A2A2F), 7, func(gtx C) D {
+				return layout.Inset{Left: 10, Right: 11, Top: 5, Bottom: 5}.Layout(gtx, func(gtx C) D {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx C) D { return strokeIcon(gtx, 13, colAccent, icCheck) }),
+						layout.Rigid(layout.Spacer{Width: 6}.Layout),
+						layout.Rigid(func(gtx C) D {
+							l := u.label(11.5, msg, colSoft, font.Medium, 1)
+							l.Truncator = "…"
+							return l.Layout(gtx)
+						}),
+					)
+				})
 			})
 		})
 	})

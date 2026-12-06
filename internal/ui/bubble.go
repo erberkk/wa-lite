@@ -142,7 +142,8 @@ func (u *UI) bubble(gtx C, s core.Snapshot, m store.Msg, showName bool) D {
 				if m.ReplyID != "" {
 					kids = append(kids, func(gtx C) D {
 						gtx.Constraints.Max.X = box.X
-						return layout.Inset{Left: 3, Right: 3, Top: 3}.Layout(gtx, u.quote(m))
+						q := u.quote(m)
+						return layout.Inset{Left: 3, Right: 3, Top: 3}.Layout(gtx, func(gtx C) D { return q(gtx, box.X-gtx.Dp(6)) })
 					})
 				}
 				kids = append(kids, func(gtx C) D { return u.mediaBox(gtx, s, m, box, true) })
@@ -164,7 +165,7 @@ func (u *UI) bubble(gtx C, s core.Snapshot, m store.Msg, showName bool) D {
 					kids = append(kids, func(gtx C) D { return layout.Inset{Left: 2}.Layout(gtx, name) })
 				}
 				if m.ReplyID != "" {
-					kids = append(kids, u.quote(m))
+					kids = append(kids, u.quoteW(m))
 				}
 				kids = append(kids, func(gtx C) D { return u.fileCard(gtx, s, m) })
 				if m.Text != "" {
@@ -371,10 +372,10 @@ func playBadge(gtx C) D {
 }
 
 func (u *UI) pill(gtx C, text string) D {
-	return layout.UniformInset(8).Layout(gtx, func(gtx C) D {
-		return withBg(gtx, rgba(0x000000, 0xA0), 6, func(gtx C) D {
-			return layout.Inset{Left: 8, Right: 8, Top: 3, Bottom: 3}.Layout(gtx,
-				u.label(11, text, colWhite, font.Medium, 1).Layout)
+	return layout.UniformInset(6).Layout(gtx, func(gtx C) D {
+		return withBg(gtx, rgba(0x000000, 0xB0), 5, func(gtx C) D {
+			return layout.Inset{Left: 6, Right: 7, Top: 2, Bottom: 2}.Layout(gtx,
+				u.label(10.5, text, colSoft, font.Medium, 1).Layout)
 		})
 	})
 }
@@ -416,7 +417,7 @@ func (u *UI) fileCard(gtx C, s core.Snapshot, m store.Msg) D {
 						sz := image.Pt(gtx.Dp(34), gtx.Dp(34))
 						bg := colSel
 						if open.Hovered() {
-							bg = rgb(0x26262E)
+							bg = rgb(0x1E1E26)
 						}
 						fillRR(gtx, sz, bg, 7)
 						gtx.Constraints = layout.Exact(sz)

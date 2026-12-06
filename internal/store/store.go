@@ -20,14 +20,17 @@ type Execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
-const schemaVersion = 4
+const schemaVersion = 6
 
 const schema = `
 CREATE TABLE IF NOT EXISTS chats(
 	jid TEXT PRIMARY KEY,
 	last_ts INTEGER NOT NULL DEFAULT 0,
 	last_text TEXT NOT NULL DEFAULT '',
-	unread INTEGER NOT NULL DEFAULT 0
+	unread INTEGER NOT NULL DEFAULT 0,
+	pinned INTEGER NOT NULL DEFAULT 0,
+	pin_order INTEGER NOT NULL DEFAULT 0,
+	archived INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS chats_last_ts ON chats(last_ts DESC);
 CREATE TABLE IF NOT EXISTS messages(
@@ -90,6 +93,15 @@ func Open(path string) (d *DB, reset bool, err error) {
 		db.Exec(`ALTER TABLE messages ADD COLUMN reply_id TEXT NOT NULL DEFAULT ''`)
 		db.Exec(`ALTER TABLE messages ADD COLUMN reply_to TEXT NOT NULL DEFAULT ''`)
 		db.Exec(`ALTER TABLE messages ADD COLUMN reply_text TEXT NOT NULL DEFAULT ''`)
+		ver = 4
+	}
+	if ver == 4 { // v5 adds pinned/archived chats
+		db.Exec(`ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`)
+		db.Exec(`ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0`)
+		ver = 5
+	}
+	if ver == 5 { // v6 adds the order of pinned chats
+		db.Exec(`ALTER TABLE chats ADD COLUMN pin_order INTEGER NOT NULL DEFAULT 0`)
 		ver = schemaVersion
 	}
 	if ver != schemaVersion {

@@ -16,6 +16,7 @@ func Run(w *app.Window, a *core.App) {
 	w.Option(app.Title("wa-lite"), app.Size(unit.Dp(1100), unit.Dp(720)), app.MinSize(unit.Dp(760), unit.Dp(480)))
 	u := New(a, w.Invalidate)
 	var ops op.Ops
+	centered := false
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
@@ -25,6 +26,10 @@ func Run(w *app.Window, a *core.App) {
 				win32.StyleTitleBar(e.HWND, win32.ColorRef(HexSurface), win32.ColorRef(HexMuted), win32.ColorRef(HexSurface))
 				win32.SetWindowIcon(e.HWND, assets.Icon)
 				a.SetWindow(e.HWND)
+				if !centered {
+					centered = true
+					win32.CenterWindow(e.HWND)
+				}
 			}
 		case app.ConfigEvent:
 			a.SetFocused(e.Config.Focused)
