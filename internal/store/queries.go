@@ -133,7 +133,10 @@ func (d *DB) Name(jid string) string {
 
 // Chats returns the most recent chats, newest first. more reports that older ones exist.
 func (d *DB) Chats(limit int, archived bool) (out []Chat, more bool) {
-	rows, err := d.Query(`SELECT jid,last_ts,last_text,unread,pinned,archived FROM chats WHERE archived=? AND (archived=1 OR last_ts>0)
+	rows, err := d.Query(`SELECT jid,last_ts,last_text,unread,pinned,archived,
+		COALESCE((SELECT CASE WHEN from_me THEN '' ELSE sender END FROM messages
+			WHERE chat=chats.jid ORDER BY ts DESC, rowid DESC LIMIT 1),'')
+		FROM chats WHERE archived=? AND (archived=1 OR last_ts>0)
 		ORDER BY pinned DESC, pin_order ASC, last_ts DESC LIMIT ?`, archived, limit+1)
 	if err != nil {
 		log.Printf("chats: %v", err)
@@ -142,7 +145,7 @@ func (d *DB) Chats(limit int, archived bool) (out []Chat, more bool) {
 	defer rows.Close()
 	for rows.Next() {
 		var c Chat
-		if rows.Scan(&c.JID, &c.LastTS, &c.LastText, &c.Unread, &c.Pinned, &c.Archived) == nil {
+		if rows.Scan(&c.JID, &c.LastTS, &c.LastText, &c.Unread, &c.Pinned, &c.Archived, &c.LastFrom) == nil {
 			out = append(out, c)
 		}
 	}

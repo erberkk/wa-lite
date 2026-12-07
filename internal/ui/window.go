@@ -14,8 +14,9 @@ import (
 	"wa-lite/internal/platform/win32"
 )
 
-// Run opens the window and drives it until it is closed.
-func Run(w *app.Window, a *core.App) {
+// Run opens the window and drives it until it is closed. hidden starts it in
+// the notification area (launched with Windows).
+func Run(w *app.Window, a *core.App, hidden bool) {
 	w.Option(app.Title("wa-lite"), app.Size(unit.Dp(1100), unit.Dp(720)), app.MinSize(unit.Dp(760), unit.Dp(480)))
 	u := New(a, w.Invalidate)
 	var ops op.Ops
@@ -27,15 +28,20 @@ func Run(w *app.Window, a *core.App) {
 			return
 		case app.Win32ViewEvent:
 			if e.HWND != 0 {
-				win32.StyleTitleBar(e.HWND, win32.ColorRef(HexSurface), win32.ColorRef(HexMuted), win32.ColorRef(HexSurface))
+				win32.StyleTitleBar(e.HWND, win32.ColorRef(HexCaption), win32.ColorRef(HexCaptionText), win32.ColorRef(HexEdge))
 				win32.SetWindowIcon(e.HWND, assets.Icon)
 				a.SetWindow(e.HWND)
+				hide := hidden
+				hidden = false
 				go func() {
 					win32.EnableFileDrop(e.HWND, a.AddAttachments)
 					win32.EnableTray(e.HWND, assets.Icon, "wa-lite", func() { a.SetFocused(false) }, func() {
 						a.Shutdown()
 						os.Exit(0)
 					})
+					if hide {
+						win32.HideToTray(e.HWND)
+					}
 				}()
 				if !centered {
 					centered = true

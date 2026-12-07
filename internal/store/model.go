@@ -6,6 +6,7 @@ type Chat struct {
 	Name     string // resolved display name, filled by the app layer
 	LastTS   int64
 	LastText string
+	LastFrom string // sender JID of the last message when someone else sent it
 	Unread   int
 	Pinned   bool
 	Archived bool
