@@ -22,6 +22,7 @@ import (
 // Start opens the stores and connects. It blocks until the first connection
 // attempt is under way; run it on its own goroutine.
 func (a *App) Start() {
+	go a.updateLoop()
 	ctx := context.Background()
 	dir := DataDir()
 	db, reset, err := store.Open(filepath.Join(dir, "app.db"))

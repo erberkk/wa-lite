@@ -103,6 +103,9 @@ func trayMenu(hwnd uintptr) {
 	}
 }
 
+// Quit removes the tray icon and runs the clean shutdown given to EnableTray.
+func Quit() { quitApp() }
+
 func quitApp() {
 	tray.quitNow = true
 	removeTray()
@@ -144,8 +147,9 @@ func handleShell(h, msg, wp, lp uintptr) (uintptr, bool) {
 // SingleInstance returns false if another copy is already running, after asking
 // it to come to the front when bringForward is set.
 func SingleInstance(bringForward bool) bool {
-	_, _, err := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(&utf16z("wa-lite-single-instance")[0])))
+	h, _, err := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(&utf16z("wa-lite-single-instance")[0])))
 	if err == windows.ERROR_ALREADY_EXISTS {
+		windows.CloseHandle(windows.Handle(h)) // or the lock outlives its owner for a caller that retries
 		if !bringForward {
 			return false
 		}

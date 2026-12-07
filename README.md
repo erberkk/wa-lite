@@ -34,6 +34,8 @@ About 75 MB of wa-lite's footprint is the GPU driver; the app itself is ~30 MB.
 - Chats and messages load page by page as you scroll
 - Dark, minimal interface with a dark native title bar; the sidebar folds with **Ctrl+B**
 - Closing the window keeps wa-lite running in the notification area; **Çık** in its menu quits, and launching it again brings the window back
+- Starts with Windows, hidden in the notification area (toggle **Windows ile başlat** in its menu)
+- Updates itself: new releases are checked at start and every 6 hours and downloaded in the background; **Güncelle** at the foot of the chat list installs one and restarts
 
 Not supported: calls, status/stories, polls, reactions, sending stickers.
 View-once media is not delivered to linked devices by WhatsApp, so it shows as a placeholder.
