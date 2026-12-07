@@ -37,6 +37,24 @@ func TestPaging(t *testing.T) {
 	}
 }
 
+func TestChatsLastFrom(t *testing.T) {
+	db, _, err := Open(filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	g := "1@g.us"
+	Insert(db, Msg{Chat: g, ID: "1", TS: 1, Text: "a", Sender: "x@s.whatsapp.net"})
+	Insert(db, Msg{Chat: g, ID: "2", TS: 2, Text: "b", Sender: "y@s.whatsapp.net"})
+	if c, _ := db.Chats(10, false); len(c) != 1 || c[0].LastFrom != "y@s.whatsapp.net" || c[0].LastText != "b" {
+		t.Fatalf("chats = %+v", c)
+	}
+	Insert(db, Msg{Chat: g, ID: "3", TS: 3, Text: "c", Sender: "me@s.whatsapp.net", FromMe: true})
+	if c, _ := db.Chats(10, false); c[0].LastFrom != "" || c[0].LastText != "Sen: c" {
+		t.Fatalf("own last message: %+v", c[0])
+	}
+}
+
 func TestRaiseAckNeverLowers(t *testing.T) {
 	db, _, _ := Open(filepath.Join(t.TempDir(), "app.db"))
 	t.Cleanup(func() { db.Close() })

@@ -160,7 +160,12 @@ func (a *App) reloadChats() {
 	a.mu.Unlock()
 	chats, more := a.db.Chats(limit, arch)
 	for i := range chats {
-		chats[i].Name = a.resolveName(chats[i].JID)
+		c := &chats[i]
+		c.Name = a.resolveName(c.JID)
+		// In groups, say who wrote the last message, as WhatsApp does.
+		if c.LastFrom != "" && c.LastText != "" && strings.HasSuffix(c.JID, "@"+types.GroupServer) {
+			c.LastText = a.resolveName(c.LastFrom) + ": " + c.LastText
+		}
 	}
 	unread, nArch := a.db.TotalUnread(), a.db.ArchivedCount()
 	a.set(func() { a.chats, a.chatsMore, a.unread, a.archCount = chats, more, unread, nArch })

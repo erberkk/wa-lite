@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 
 	"gioui.org/app"
 
@@ -16,7 +17,8 @@ import (
 )
 
 func main() {
-	if !win32.SingleInstance() {
+	hidden := slices.Contains(os.Args[1:], win32.TrayFlag) // started with Windows
+	if !win32.SingleInstance(!hidden) {
 		return
 	}
 	// Small, steady heap: collect more often and give memory back promptly.
@@ -28,12 +30,13 @@ func main() {
 	}
 	log.SetFlags(log.LstdFlags)
 	diag.StartProbe()
+	win32.InitAutostart()
 
 	w := new(app.Window)
 	a := core.New(w.Invalidate)
 	go a.Start()
 	go func() {
-		ui.Run(w, a)
+		ui.Run(w, a, hidden)
 		a.Shutdown()
 		os.Exit(0)
 	}()

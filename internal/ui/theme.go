@@ -23,10 +23,13 @@ func rgba(c uint32, a uint8) color.NRGBA {
 	return n
 }
 
-// Palette. Caption, sidebar and chat header share one surface so the native
-// title bar blends into the window.
+// Palette. The native caption is a shade lighter than the black window, with a
+// visible edge, so the strip to drag by is easy to see.
 const (
-	HexSurface = 0x000000 // window, sidebar and native caption: OLED black
+	HexSurface     = 0x000000 // window and sidebar: OLED black
+	HexCaption     = 0x1E1F24 // native title bar
+	HexCaptionText = 0xC4C6CE
+	HexEdge        = 0x34363E // window border
 	HexBorder  = 0x1B1B1F
 	HexMuted   = 0x85878F
 )

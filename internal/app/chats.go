@@ -66,10 +66,15 @@ func (a *App) syncState(chat string, build func(types.JID) appstate.PatchInfo) {
 	}
 }
 
-// syncChatFlags pulls pinned/archived state from the phone once; later
-// changes arrive as events.
+// appStateMarker records that the full app state sync ran. Bump its version
+// when a new kind of synced state is handled, so existing installs fetch it
+// once (v2: favourite stickers).
+const appStateMarker = "appstate-synced-v2"
+
+// syncChatFlags pulls pinned/archived chats and favourite stickers from the
+// phone once; later changes arrive as events.
 func (a *App) syncChatFlags() {
-	marker := filepath.Join(DataDir(), "chatstate-synced")
+	marker := filepath.Join(DataDir(), appStateMarker)
 	if _, err := os.Stat(marker); err == nil {
 		return
 	}

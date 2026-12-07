@@ -80,6 +80,13 @@ func removeTray() {
 func trayMenu(hwnd uintptr) {
 	m, _, _ := procCreatePopupMenu.Call()
 	procAppendMenuW.Call(m, 0, 1, uintptr(unsafe.Pointer(&utf16z("Aç")[0])))
+	auto := AutostartEnabled()
+	var check uintptr
+	if auto {
+		check = 0x0008 // MF_CHECKED
+	}
+	procAppendMenuW.Call(m, check, 3, uintptr(unsafe.Pointer(&utf16z("Windows ile başlat")[0])))
+	procAppendMenuW.Call(m, 0x0800, 0, 0) // MF_SEPARATOR
 	procAppendMenuW.Call(m, 0, 2, uintptr(unsafe.Pointer(&utf16z("Çık")[0])))
 	var pt struct{ x, y int32 }
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
@@ -91,6 +98,8 @@ func trayMenu(hwnd uintptr) {
 		showWindow(hwnd)
 	case 2:
 		quitApp()
+	case 3:
+		SetAutostart(!auto)
 	}
 }
 
@@ -133,10 +142,13 @@ func handleShell(h, msg, wp, lp uintptr) (uintptr, bool) {
 }
 
 // SingleInstance returns false if another copy is already running, after asking
-// it to come to the front.
-func SingleInstance() bool {
+// it to come to the front when bringForward is set.
+func SingleInstance(bringForward bool) bool {
 	_, _, err := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(&utf16z("wa-lite-single-instance")[0])))
 	if err == windows.ERROR_ALREADY_EXISTS {
+		if !bringForward {
+			return false
+		}
 		if h, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(&utf16z("wa-lite")[0]))); h != 0 {
 			procPostMessageW.Call(h, wmRestore, 0, 0)
 		}

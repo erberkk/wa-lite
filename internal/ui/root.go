@@ -80,6 +80,7 @@ type UI struct {
 	stickBt     clickables
 	stickAdd    widget.Clickable
 	stickToggle widget.Clickable
+	sendBt      widget.Clickable
 	stickList   widget.List
 
 	// image viewer

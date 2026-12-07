@@ -130,6 +130,15 @@ var (
 		p.LineTo(pt(.6*s, .48*s))
 		p.CubeTo(pt(.8*s, .48*s), pt(.82*s, .6*s), pt(.82*s, .78*s))
 	}
+	icSend iconFn = func(p *clip.Path, s float32) { // paper plane pointing right
+		p.MoveTo(pt(.18*s, .2*s))
+		p.LineTo(pt(.84*s, .5*s))
+		p.LineTo(pt(.18*s, .8*s))
+		p.LineTo(pt(.28*s, .5*s))
+		p.Close()
+		p.MoveTo(pt(.28*s, .5*s))
+		p.LineTo(pt(.52*s, .5*s))
+	}
 	icPlus iconFn = func(p *clip.Path, s float32) {
 		p.MoveTo(pt(.22*s, .5*s))
 		p.LineTo(pt(.78*s, .5*s))

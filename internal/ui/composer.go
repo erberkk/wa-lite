@@ -107,23 +107,13 @@ func (u *UI) handleComposer(gtx C, s core.Snapshot) {
 		if !ok {
 			break
 		}
-		if sub, ok := ev.(widget.SubmitEvent); ok && u.editing != nil {
-			if text := strings.TrimSpace(sub.Text); text != "" && text != u.editing.Text {
-				go u.a.EditMessage(u.editing.Chat, u.editing.ID, text)
-			}
-			u.editing = nil
-			u.composer.SetText("")
-		} else if ok {
-			text, mentions := u.resolveMentions(strings.TrimSpace(sub.Text))
-			if text != "" || len(s.Attach) > 0 {
-				chat := s.Selected
-				go u.a.Compose(chat, text, mentions, u.replyTo())
-			}
-			u.composer.SetText("")
-			u.mention = newMention()
-			u.replying = nil
-			u.msgList.Position = layout.Position{}
+		if sub, ok := ev.(widget.SubmitEvent); ok {
+			u.submit(s, sub.Text)
 		}
+	}
+	if u.sendBt.Clicked(gtx) {
+		u.submit(s, u.composer.Text())
+		gtx.Execute(key.FocusCmd{Tag: &u.composer})
 	}
 
 	if u.stickToggle.Clicked(gtx) {
@@ -159,6 +149,28 @@ func (u *UI) handleComposer(gtx C, s core.Snapshot) {
 			u.a.RemoveAttachment(i)
 		}
 	}
+}
+
+// submit sends the composer's text (with any attachments), or saves the edit
+// in progress. Enter and the send button both end up here.
+func (u *UI) submit(s core.Snapshot, raw string) {
+	if u.editing != nil {
+		if text := strings.TrimSpace(raw); text != "" && text != u.editing.Text {
+			go u.a.EditMessage(u.editing.Chat, u.editing.ID, text)
+		}
+		u.editing = nil
+		u.composer.SetText("")
+		return
+	}
+	text, mentions := u.resolveMentions(strings.TrimSpace(raw))
+	if text == "" && len(s.Attach) == 0 {
+		return
+	}
+	go u.a.Compose(s.Selected, text, mentions, u.replyTo())
+	u.composer.SetText("")
+	u.mention = newMention()
+	u.replying = nil
+	u.msgList.Position = layout.Position{}
 }
 
 // updateMention finds an "@query" right before the caret and returns the
@@ -292,7 +304,7 @@ func (u *UI) composerBar(gtx C, s core.Snapshot) D {
 							return layout.Inset{Left: 8, Right: 8, Top: 8}.Layout(gtx, func(gtx C) D { return u.chips(gtx, s.Attach) })
 						}),
 						layout.Rigid(func(gtx C) D {
-							return layout.Inset{Left: 4, Right: 12, Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
+							return layout.Inset{Left: 4, Right: 4, Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
 								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 									layout.Rigid(func(gtx C) D { return u.iconButton(gtx, &u.attachBt, icPlus, 30, colMuted, colHover) }),
 									layout.Rigid(func(gtx C) D {
@@ -312,6 +324,14 @@ func (u *UI) composerBar(gtx C, s core.Snapshot) D {
 											}
 											return u.editor(gtx, &u.composer, hint)
 										})
+									}),
+									layout.Rigid(layout.Spacer{Width: 6}.Layout),
+									layout.Rigid(func(gtx C) D {
+										col := colFaint // nothing to send yet
+										if strings.TrimSpace(u.composer.Text()) != "" || len(s.Attach) > 0 {
+											col = colAccent
+										}
+										return u.iconButton(gtx, &u.sendBt, icSend, 30, col, colHover)
 									}),
 								)
 							})

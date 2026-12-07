@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -141,6 +142,9 @@ func (a *App) SaveSticker(m store.Msg) {
 	}
 }
 
+// stickerSlots bounds parallel favourite-sticker downloads.
+var stickerSlots = make(chan struct{}, 4)
+
 // syncFavoriteSticker mirrors the phone's starred stickers into the tray (and
 // removes the ones un-starred there). Only favourites are saved automatically.
 func (a *App) syncFavoriteSticker(act *waSyncAction.StickerAction) {
@@ -157,10 +161,13 @@ func (a *App) syncFavoriteSticker(act *waSyncAction.StickerAction) {
 	if fileExists(dst) {
 		return
 	}
+	stickerSlots <- struct{}{} // a full sync delivers every favourite at once
+	defer func() { <-stickerSlots }()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	data, err := cli.DownloadMediaWithPath(ctx, act.GetDirectPath(), act.GetFileEncSHA256(), nil, act.GetMediaKey(), whatsmeow.MediaImage, "image", true)
 	if err != nil || len(data) == 0 {
+		log.Printf("favourite sticker %x: %v", act.GetFileEncSHA256()[:min(6, len(act.GetFileEncSHA256()))], err)
 		return
 	}
 	if os.WriteFile(dst, data, 0o600) == nil {
