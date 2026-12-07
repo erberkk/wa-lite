@@ -42,7 +42,10 @@ jobs:
             --product-version "${{ steps.version.outputs.tag }}" --file-version "${{ steps.version.outputs.tag }}"
 
       - name: Build
-        run: go build -trimpath -ldflags "-H windowsgui -s -w" -o wa-lite.exe ./cmd/wa-lite
+        shell: bash
+        run: |
+          go build -trimpath -ldflags "-H windowsgui -s -w -X wa-lite/internal/update.Version=${{ steps.version.outputs.tag }}" -o wa-lite.exe ./cmd/wa-lite
+          sha256sum wa-lite.exe > wa-lite.exe.sha256
 
       - name: Release
         uses: softprops/action-gh-release@v2
@@ -54,5 +57,7 @@ jobs:
             Automatic build of ${{ steps.version.outputs.short }}.
 
             Download `wa-lite.exe`, run it, and scan the QR code from WhatsApp → Settings → Linked devices.
-          files: wa-lite.exe
+          files: |
+            wa-lite.exe
+            wa-lite.exe.sha256
           make_latest: true

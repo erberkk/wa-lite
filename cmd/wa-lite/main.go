@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"slices"
+	"time"
 
 	"gioui.org/app"
 
@@ -14,11 +15,23 @@ import (
 	"wa-lite/internal/diag"
 	"wa-lite/internal/platform/win32"
 	"wa-lite/internal/ui"
+	"wa-lite/internal/update"
 )
 
 func main() {
 	hidden := slices.Contains(os.Args[1:], win32.TrayFlag) // started with Windows
-	if !win32.SingleInstance(!hidden) {
+	if slices.Contains(os.Args[1:], update.UpdatedFlag) {
+		// The previous version is still shutting down: wait for its lock.
+		ok := false
+		for i := 0; i < 100 && !ok; i++ {
+			if ok = win32.SingleInstance(false); !ok {
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+		if !ok {
+			return
+		}
+	} else if !win32.SingleInstance(!hidden) {
 		return
 	}
 	// Small, steady heap: collect more often and give memory back promptly.
@@ -29,6 +42,7 @@ func main() {
 		log.SetOutput(f)
 	}
 	log.SetFlags(log.LstdFlags)
+	log.Printf("wa-lite %s", update.Version)
 	diag.StartProbe()
 	win32.InitAutostart()
 

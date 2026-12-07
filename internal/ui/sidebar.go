@@ -22,6 +22,7 @@ import (
 	"gioui.org/widget/material"
 
 	core "wa-lite/internal/app"
+	"wa-lite/internal/platform/win32"
 	"wa-lite/internal/store"
 )
 
@@ -119,7 +120,52 @@ func (u *UI) sidebar(gtx C, s core.Snapshot) D {
 			}
 			return d
 		}),
+		layout.Rigid(func(gtx C) D { return u.updateBar(gtx, s) }),
 	)
+}
+
+// updateBar offers a downloaded new release at the foot of the sidebar.
+func (u *UI) updateBar(gtx C, s core.Snapshot) D {
+	if s.UpdateTag == "" {
+		return D{}
+	}
+	if u.updateBt.Clicked(gtx) && !s.Updating {
+		go func() {
+			if u.a.ApplyUpdate() {
+				win32.Quit() // the new version is starting and waits for this one to exit
+				u.a.Shutdown()
+				os.Exit(0)
+			}
+		}()
+	}
+	return layout.Inset{Left: 12, Right: 12, Top: 4, Bottom: 12}.Layout(gtx, func(gtx C) D {
+		return surface(gtx, colInput, colBorder, 7, func(gtx C) D {
+			return layout.Inset{Left: 12, Right: 6, Top: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, func(gtx C) D {
+						return column(gtx, 1,
+							u.label(12, "Yeni sürüm hazır", colText, font.Medium, 1).Layout,
+							u.label(11, s.UpdateTag, colFaint, font.Normal, 1).Layout,
+						)
+					}),
+					layout.Rigid(func(gtx C) D {
+						txt := "Güncelle"
+						if s.Updating {
+							txt = "Güncelleniyor…"
+						}
+						cl := &u.updateBt
+						return cl.Layout(gtx, func(gtx C) D {
+							return withBg(gtx, hoverBg(gtx, cl, colAccent, mix(colAccent, colWhite, .12), mix(colAccent, colWhite, .2)), 6, func(gtx C) D {
+								return layout.Inset{Left: 12, Right: 12, Top: 6, Bottom: 6}.Layout(gtx,
+									u.label(12, txt, colWhite, font.Medium, 1).Layout)
+							})
+						})
+					}),
+				)
+			})
+		})
+	})
 }
 
 // visibleChats applies the search text and the filter tab.

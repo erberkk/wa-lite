@@ -62,6 +62,8 @@ type App struct {
 	presence  map[string]*presence
 	members   map[string][]Member // group participants, for @mentions
 	hwnd      uintptr
+	updateTag string // a newer release, downloaded and ready to install
+	updating  bool
 
 	nameMu    sync.Mutex
 	nameCache map[string]string
@@ -108,6 +110,8 @@ type Snapshot struct {
 	Busy            map[string]bool
 	Presence        Presence
 	Members         []Member
+	UpdateTag       string // set when a newer release is ready to install
+	Updating        bool
 }
 
 // New creates the core. onChange is called (from any goroutine) when the UI should redraw.
@@ -151,6 +155,7 @@ func (a *App) Snapshot() Snapshot {
 		Selected: a.selected, Msgs: a.msgs, MsgsMore: a.msgsMore,
 		Attach: append([]string(nil), a.attach...), Busy: busy,
 		Presence: pr, Members: a.members[a.selected],
+		UpdateTag: a.updateTag, Updating: a.updating,
 	}
 }
 
