@@ -265,6 +265,18 @@ func (a *App) sendFile(chat, path, caption string) {
 	a.db.MarkReadLocal(chat)
 	a.refresh(chat)
 
+	if m.Kind == store.KindVideo && len(data) > videoLimit {
+		a.ShowToast("Video büyük, gönderilmeden önce sıkıştırılıyor…")
+		small, err := shrinkVideo(path, videoTarget)
+		if err != nil { // a document has a far higher limit
+			log.Printf("shrink video: %v", err)
+			a.ShowToast("Video sıkıştırılamadı, dosya olarak gönderiliyor.")
+			m.Kind, m.FileName = store.KindDoc, filepath.Base(path)
+		} else {
+			data, m.Mime = small, "video/mp4"
+		}
+	}
+
 	mt := map[string]whatsmeow.MediaType{store.KindImage: whatsmeow.MediaImage, store.KindVideo: whatsmeow.MediaVideo,
 		store.KindDoc: whatsmeow.MediaDocument}[m.Kind]
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
